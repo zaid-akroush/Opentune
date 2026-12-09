@@ -166,7 +166,10 @@ object Pages {
         val songs = InnertubeParser.parsePlaylistShelf(page)?.songs?.takeIf { it.isNotEmpty() }
             ?: InnertubeParser.collectSongsDeep(page)
         // An album's tracks come without pictures. Filled here, where every route to an album loads them.
-        return songs.withArt(InnertubeParser.parseBrowseHeader(page)?.thumbnailUrl)
+        val header = InnertubeParser.parseBrowseHeader(page)
+        // Nor do they say which album they're on, which Recents goes by.
+        val named = if (!browseId.startsWith("MPRE")) songs else songs.map { it.copy(albumName = it.albumName?.takeIf(String::isNotBlank) ?: header?.title, albumId = it.albumId ?: browseId) }
+        return named.withArt(header?.thumbnailUrl)
     }
 
     /**

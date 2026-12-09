@@ -223,9 +223,18 @@ internal fun ShelfSection(
     action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    // Folded away by its arrow, and kept that way between starts.
+    val prefs = remember { java.util.prefs.Preferences.userRoot().node("com/opentune/desktop/hiddenSections") }
+    var hidden by remember(title) { mutableStateOf(prefs.getBoolean(title.take(80), false)) }
     Column {
-        ShelfHeader(title, onSeeAll, subtitle, action)
-        content()
+        ShelfHeader(title, onSeeAll, subtitle) {
+            if (!hidden) action?.invoke()
+            PageIconButton(if (hidden) Glyph.ChevronRight else Glyph.ChevronDown, if (hidden) "Show $title" else "Hide $title") {
+                hidden = !hidden
+                prefs.putBoolean(title.take(80), hidden)
+            }
+        }
+        if (!hidden) content()
     }
 }
 

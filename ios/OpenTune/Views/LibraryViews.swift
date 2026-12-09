@@ -186,6 +186,7 @@ struct LibrarySectionView: View {
             Text("Name").tag("name")
             Text("Date Added").tag("added")
             Text("Date Modified").tag("modified")
+            Text("Recently Used").tag("used")
         }
         .pickerStyle(.menu)
         ForEach(folders, id: \.self) { folder in
@@ -203,8 +204,10 @@ struct LibrarySectionView: View {
 
     /** Names A to Z; dates newest first. */
     private var sorted: [LocalPlaylist] {
-        library.playlists.sorted { a, b in
+        let used = UserDefaults.standard.dictionary(forKey: "library.playlistUsed") as? [String: Double] ?? [:]
+        return library.playlists.sorted { a, b in
             switch sort {
+            case "used" where used[a.id] != used[b.id]: return used[a.id] ?? 0 > used[b.id] ?? 0
             case "name": return a.name.localizedStandardCompare(b.name) == .orderedAscending
             case "modified": return a.modifiedAt ?? a.createdAt > b.modifiedAt ?? b.createdAt
             default: return a.createdAt > b.createdAt

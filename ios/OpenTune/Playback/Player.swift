@@ -139,6 +139,12 @@ final class Player: ObservableObject {
         index = start
         unshuffled = nil
         shuffled = false
+        // When each playlist was last played, for sorting by Recently Used. This iPhone's own; not synced.
+        if let source {
+            var used = UserDefaults.standard.dictionary(forKey: "library.playlistUsed") ?? [:]
+            used[source] = Date().timeIntervalSince1970
+            UserDefaults.standard.set(used, forKey: "library.playlistUsed")
+        }
         let key = PlaylistListens.keyOf(sourceId: source)
         origins = Dictionary(songs.map { ($0.videoId, (tier: QueueTier.context, source: key)) }, uniquingKeysWith: { a, _ in a })
         load()

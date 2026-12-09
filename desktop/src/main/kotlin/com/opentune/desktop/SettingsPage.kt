@@ -850,6 +850,24 @@ private fun ConnectRows() {
         }
     }
 
+    val pairing by DesktopConnect.pairing.collectAsState()
+    pairing?.let { p ->
+        Column(Modifier.fillMaxWidth().padding(start = ICON_INSET, end = TEXT_INSET, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(p.code.chunked(4).joinToString(" "), style = Type.title1, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                p.asking?.let { "\"$it\" wants to join. Allow it?" } ?: "On your iPhone, open Devices and type this code. It works for two minutes.",
+                style = Type.subhead, color = Ink.secondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (p.asking != null) androidx.compose.material3.Button(onClick = DesktopConnect::allowPairing) { Text("Allow") }
+                androidx.compose.material3.TextButton(onClick = DesktopConnect::cancelPairing) { Text("Cancel") }
+            }
+        }
+    }
+    if (pairing == null) Row(Modifier.fillMaxWidth().padding(start = ICON_INSET, end = TEXT_INSET, bottom = 8.dp)) {
+        androidx.compose.material3.Button(onClick = DesktopConnect::startPairing) { Text("Pair a phone with a code") }
+    }
+
     if (group == null) {
         FieldRow("Pair link or secret", linkInput, { linkInput = it; linkError = null }, secret = true, inset = ICON_INSET)
         Row(

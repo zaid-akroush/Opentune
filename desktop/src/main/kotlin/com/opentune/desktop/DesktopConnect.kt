@@ -1,6 +1,11 @@
 package com.opentune.desktop
 
 import com.opentune.data.connect.CTrack
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import com.opentune.data.together.Schnorr
+import com.opentune.data.together.NostrEvent
 import com.opentune.data.connect.ConnectGroup
 import com.opentune.data.connect.ConnectPlayer
 import com.opentune.data.connect.ConnectSession
@@ -138,6 +143,70 @@ internal object DesktopConnect {
         val next = ConnectGroup.generate()
         join(next, bring = true)
         return next
+    }
+
+    /** The code on show, and the name of the device asking to join once one has. */
+    data class Pairing(val code: String, val asking: String? = null)
+
+    private val _pairing = MutableStateFlow<Pairing?>(null)
+    val pairing: StateFlow<Pairing?> = _pairing.asStateFlow()
+    private var pairJob: Job? = null
+    private var pairPool: RelayPool? = null
+    private var allowed: (() -> Unit)? = null
+
+    /** Shows a code for two minutes and listens for the one device that types it. */
+    fun startPairing() {
+        mainScope.launch {
+            cancelPairingOnMain()
+            if (_group.value == null) join(ConnectGroup.generate(), bring = false)
+            val code = PairCode.random()
+            val pool = RelayPool(Together.RELAYS, listOf(buildJsonObject {
+                put("kinds", JsonArray(listOf(JsonPrimitive(ConnectSession.KIND))))
+                put("#t", JsonArray(listOf(JsonPrimitive(code.tag))))
+                put("since", System.currentTimeMillis() / 1000 - 10)
+            }))
+            pairPool = pool
+            _pairing.value = Pairing(code.code)
+            pairJob = mainScope.launch {
+                launch {
+                    // Only the first request counts: a second can't take the first one's place.
+                    val request = pool.events.mapNotNull { code.request(it.content) }.first()
+                    allowed = {
+                        mainScope.launch {
+                            val secret = _group.value?.encoded
+                            val reply = secret?.let { code.reply(request, it) }
+                            if (reply != null) {
+                                val event = withContext(Dispatchers.Default) {
+                                    NostrEvent.signed(Schnorr.newPrivateKey(), ConnectSession.KIND, listOf(listOf("t", code.tag)), reply)
+                                }
+                                // Relays drop one now and then; the phone takes whichever arrives.
+                                repeat(3) { pool.publish(event); delay(700) }
+                            }
+                            cancelPairingOnMain()
+                        }
+                    }
+                    _pairing.value = Pairing(code.code, request.name.take(40))
+                }
+                pool.start()
+                delay(120_000)
+                cancelPairingOnMain()
+            }
+        }
+    }
+
+    fun allowPairing() {
+        allowed?.also { allowed = null }?.invoke()
+    }
+
+    fun cancelPairing() {
+        mainScope.launch { cancelPairingOnMain() }
+    }
+
+    private fun cancelPairingOnMain() {
+        allowed = null
+        _pairing.value = null
+        pairPool?.close(); pairPool = null
+        pairJob?.cancel(); pairJob = null
     }
 
     /** Joins a group from a manually pasted `opentune://connect/#…` link, web link, or raw 43-char secret. */

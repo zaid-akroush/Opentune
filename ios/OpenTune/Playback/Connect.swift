@@ -39,6 +39,17 @@ final class ConnectController: ObservableObject {
         return true
     }
 
+    @Published private(set) var joining = false
+
+    /** Pairs with the computer showing [text]; false when it isn't eight digits or nobody answered. */
+    func pair(code text: String) async -> Bool {
+        guard let code = PairCode(text), !joining else { return false }
+        joining = true
+        defer { joining = false }
+        guard let secret = await code.join(name: UIDevice.current.name) else { return false }
+        return pair(secret)
+    }
+
     func unpair() {
         session?.stop()
         session = nil

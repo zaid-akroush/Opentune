@@ -102,6 +102,28 @@ class LibraryDataTest {
         assertEquals(listOf("album", "album", "own"), songs.withArt("album").map { it.thumbnailUrl })
     }
 
+    @Test fun pairCodeAnswersTheDevicesOwnRequest() {
+        val code = PairCode("12345678")
+        // The iPhone's side, made from this private key's public half (ConnectTests has the other end).
+        val phone = byteArrayOf(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20) + ByteArray(32) { 7 }
+        val generator = javax.crypto.KeyAgreement.getInstance("X25519")
+        generator.init(java.security.KeyFactory.getInstance("X25519").generatePrivate(java.security.spec.PKCS8EncodedKeySpec(phone)))
+        val base = ByteArray(32).also { it[0] = 9 }
+        val spki = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00) + base
+        generator.doPhase(java.security.KeyFactory.getInstance("X25519").generatePublic(java.security.spec.X509EncodedKeySpec(spki)), true)
+        val pub = java.util.Base64.getEncoder().encodeToString(generator.generateSecret())
+        val reply = code.reply(PairCode.Request("iPhone", pub), "the-group-secret")!!
+        println("PAIRVECTOR ${code.tag} $reply")
+        assertEquals(null, PairCode("87654321").request(reply))
+        assertEquals(null, code.reply(PairCode.Request("x", "not a key"), "s"))
+    }
+
+    @Test fun recentsFoldASongIntoTheAlbumItsPictureBelongsTo() {
+        val named = song("one").copy(albumName = "Birds", thumbnailUrl = "cover", artist = "Travis Scott")
+        val unnamed = song("two").copy(albumName = null, thumbnailUrl = "cover", artist = "Travis Scott")
+        assertEquals(listOf(unnamed.videoId), recentAlbums(listOf(unnamed, named)).map { it.videoId })
+    }
+
     @Test fun coversAreAskedForLarger() {
         assertEquals("https://x/a=w544-h544-l90-rj", sharpCover("https://x/a=w120-h120-l90-rj"))
         assertEquals("https://x/a.jpg", sharpCover("https://x/a.jpg"))

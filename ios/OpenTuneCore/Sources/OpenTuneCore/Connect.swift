@@ -46,6 +46,104 @@ public struct ConnectGroup: Sendable {
     }
 }
 
+/**
+ * Pairing by the 8-digit code a computer shows (PairCode.kt). The code only finds the two on the
+ * relays; the group's secret comes back under a key made from both devices' own X25519 keys.
+ */
+public struct PairCode: Sendable {
+    let tag: String
+    private let key: SymmetricKey
+
+    struct Request: Codable { var name: String; var pub: String }
+    struct Reply: Codable { var pub: String; var box: String }
+
+    /** Nil for anything but eight digits (spaces aside). */
+    public init?(_ text: String) {
+        let code = text.filter { !$0.isWhitespace }
+        guard code.range(of: "^[0-9]{8}$", options: .regularExpression) != nil else { return nil }
+        func derive(_ info: String, _ length: Int) -> SymmetricKey {
+            HKDF<CryptoKit.SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(code.utf8)), info: Data(info.utf8), outputByteCount: length)
+        }
+        tag = derive("opentune/pair/tag", 16).withUnsafeBytes { hex($0) }
+        key = derive("opentune/pair/key", 32)
+    }
+
+    private func seal(_ plain: Data, _ with: SymmetricKey) -> String? {
+        try? AES.GCM.seal(plain, using: with, authenticating: Data(tag.utf8)).combined?.base64EncodedString()
+    }
+
+    private func unseal(_ sealed: String, _ with: SymmetricKey) -> Data? {
+        guard let data = Data(base64Encoded: sealed), let box = try? AES.GCM.SealedBox(combined: data) else { return nil }
+        return try? AES.GCM.open(box, using: with, authenticating: Data(tag.utf8))
+    }
+
+    func request(name: String, key mine: Curve25519.KeyAgreement.PrivateKey) -> String? {
+        let request = Request(name: name, pub: mine.publicKey.rawRepresentation.base64EncodedString())
+        return (try? JSONEncoder().encode(request)).flatMap { seal($0, key) }
+    }
+
+    /** The group's secret from an answer to [mine]'s request, or nil. */
+    func secret(in content: String, key mine: Curve25519.KeyAgreement.PrivateKey) -> String? {
+        guard let plain = unseal(content, key), let reply = try? JSONDecoder().decode(Reply.self, from: plain),
+              let raw = Data(base64Encoded: reply.pub), let theirs = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: raw),
+              let shared = try? mine.sharedSecretFromKeyAgreement(with: theirs) else { return nil }
+        let secretKey = shared.withUnsafeBytes { bytes in
+            HKDF<CryptoKit.SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(bytes)), info: Data("opentune/pair/secret".utf8), outputByteCount: 32)
+        }
+        return unseal(reply.box, secretKey).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /** Asks the computer showing this code to let this device in; its group's secret, or nil after a minute. */
+    public func join(name: String, relays: [String] = ConnectSession.relays) async -> String? {
+        let mine = Curve25519.KeyAgreement.PrivateKey()
+        guard let signer = SchnorrKey() else { return nil }
+        let sockets = relays.compactMap(URL.init(string:)).map { URLSession.shared.webSocketTask(with: $0) }
+        let close: @Sendable () -> Void = { sockets.forEach { $0.cancel(with: .normalClosure, reason: nil) } }
+        // Signed here, once for each time it's said: a relay may drop one, or the computer not be listening yet.
+        var frames: [String] = []
+        let now = Int64(Date().timeIntervalSince1970)
+        for i in 0..<20 {
+            guard let content = request(name: name, key: mine),
+                  let event = try? NostrEvent.signed(key: signer, kind: ConnectSession.kind, tags: [["t", tag]], content: content, createdAt: now + Int64(i * 3)),
+                  let data = try? JSONEncoder().encode(event) else { return nil }
+            frames.append("[\"EVENT\",\(String(decoding: data, as: UTF8.self))]")
+        }
+        let subscribe = "[\"REQ\",\"pair\",{\"kinds\":[\(ConnectSession.kind)],\"#t\":[\"\(tag)\"],\"since\":\(now - 10)}]"
+        let saying = frames
+        return await withTaskGroup(of: String?.self) { group in
+            for socket in sockets {
+                socket.resume()
+                group.addTask {
+                    try? await socket.send(.string(subscribe))
+                    while let received = try? await socket.receive() {
+                        guard case let .string(text) = received,
+                              let parts = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any], parts.count >= 3,
+                              let event = parts[2] as? [String: Any], let content = event["content"] as? String,
+                              let secret = secret(in: content, key: mine) else { continue }
+                        return secret
+                    }
+                    return nil
+                }
+            }
+            group.addTask {
+                for frame in saying where !Task.isCancelled {
+                    sockets.forEach { $0.send(.string(frame)) { _ in } }
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+                close()
+                return nil
+            }
+            var found: String?
+            for await result in group where result != nil {
+                found = result
+                group.cancelAll()
+                close()
+            }
+            return found
+        }
+    }
+}
+
 private func hex<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {
     bytes.map { String(format: "%02x", $0) }.joined()
 }
@@ -204,7 +302,7 @@ struct NostrEvent: Codable {
         "wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.damus.io", "wss://nos.lol",
         "wss://nostr.mom", "wss://relay.nostr.net", "wss://nostr-pub.wellorder.net", "wss://offchain.pub",
     ]
-    static let kind = 21421
+    nonisolated static let kind = 21421
 
     private let group: ConnectGroup
     private let myId: String

@@ -200,6 +200,7 @@ object Player {
      */
     fun playAll(songs: List<Song>, start: Int, atMs: Long = 0, source: String? = null) {
         if (songs.isEmpty()) return
+        source?.takeIf { it.isNotBlank() }?.let(PlaylistSort::used)
         val list = if (source.isNullOrBlank()) songs else songs.map { if (it.queueSource == null) it.copy(queueSource = source) else it }
         synchronized(edits) {
             newQueue()

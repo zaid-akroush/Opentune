@@ -943,6 +943,8 @@ internal fun LibraryShelfPage(shelf: Shelf, onShelf: (Shelf) -> Unit, onPlaylist
 internal fun comparePlaylists(a: Library.Playlist, b: Library.Playlist, sort: String): Int = when (sort) {
     "name" -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
     "modified" -> b.modifiedAt.compareTo(a.modifiedAt)
+    // Never played ones follow, newest first.
+    "used" -> PlaylistSort.usedAt(b.name).compareTo(PlaylistSort.usedAt(a.name)).let { if (it != 0) it else b.createdAt.compareTo(a.createdAt) }
     else -> b.createdAt.compareTo(a.createdAt)
 }
 
@@ -951,7 +953,17 @@ internal object PlaylistSort {
     private val prefs = java.util.prefs.Preferences.userRoot().node("com/opentune/desktop")
     private val state = mutableStateOf(prefs.get("playlistSort", "added"))
     val by: String get() = state.value
-    val choices = listOf("name" to "Name", "added" to "Date added", "modified" to "Date modified")
+    val choices = listOf("name" to "Name", "added" to "Date added", "modified" to "Date modified", "used" to "Recently used")
+
+    // By name, which is what a play says it came from. This computer's own; not synced.
+    private val played = prefs.node("playlistUsed")
+    private val plays = mutableStateOf(0)
+    fun usedAt(name: String): Long = plays.value.let { played.getLong(name.take(80), 0) }
+    fun used(name: String) {
+        played.putLong(name.take(80), System.currentTimeMillis())
+        plays.value++
+    }
+
     fun set(value: String) {
         state.value = value
         prefs.put("playlistSort", value)
@@ -962,10 +974,13 @@ internal object PlaylistSort {
 private val albumAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
 /** One entry per album, most recently played first; a song whose album isn't known stands for itself. */
-internal fun recentAlbums(recent: List<Song>): List<Song> =
-    recent.groupBy { it.albumName?.takeIf { n -> n.isNotBlank() }?.let { n -> n.lowercase() + "|" + it.artist.substringBefore(',').lowercase() } ?: it.albumId ?: it.videoId }
+internal fun recentAlbums(recent: List<Song>): List<Song> {
+    // A song that doesn't say its album, with the same picture as one that does, is from that one.
+    val byCover = recent.filter { !it.albumName.isNullOrBlank() && !it.thumbnailUrl.isNullOrBlank() }.associate { it.thumbnailUrl to it.albumName }
+    return recent.map { if (it.albumName.isNullOrBlank()) it.copy(albumName = byCover[it.thumbnailUrl] ?: it.albumName) else it }.groupBy { it.albumName?.takeIf { n -> n.isNotBlank() }?.let { n -> n.lowercase() + "|" + it.artist.substringBefore(',').lowercase() } ?: it.albumId ?: it.videoId }
         // The newest play stands for the album, with a picture from any of them if it has none.
         .values.map { songs -> songs.first().let { s -> if (!s.thumbnailUrl.isNullOrBlank()) s else s.copy(thumbnailUrl = songs.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf(String::isNotBlank) }) } }
+}
 
 /** Recents as the albums they were played from. */
 @Composable

@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import OpenTuneCore
 
@@ -36,6 +37,22 @@ final class ConnectTests: XCTestCase {
     }
 
     /** web/app/src/connect/vectors.json, which the Android and web apps are checked against. */
+    /** An answer made by the Mac's PairCode (LibraryDataTest), opened with the same iPhone key. */
+    func testPairCodeOpensTheComputersAnswer() throws {
+        let code = try XCTUnwrap(PairCode("12345678"))
+        XCTAssertEqual(code.tag, "84e5ef00a44d4bae81c96745939ac64c")
+        let mine = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 7, count: 32))
+        let reply = "lADFnKpONmWEY1wuEDJFise/TB/aU4eEnXu0txfPyNaxLCQsg+PMyzfe/wUZyTIA4mAlc+22wbtxhYzikdUYduE5mpOj8CGvX7DEabp8V1sqmuAU24cEuLFZZLMA/TMik2Jk0ZCv13q0SxXT+5PIgrvkUiV8HSfzwKI2oU/iJormEn/Gmdstwbn7ODbcxoeSkB68DJ0qmA=="
+        XCTAssertEqual(code.secret(in: reply, key: mine), "the-group-secret")
+        XCTAssertNil(PairCode("87654321")?.secret(in: reply, key: mine))
+    }
+
+    func testPairCodeTakesOnlyEightDigits() throws {
+        XCTAssertNil(PairCode("1234567"))
+        XCTAssertNil(PairCode("1234567a"))
+        XCTAssertEqual(try XCTUnwrap(PairCode("1234 5678")).tag, try XCTUnwrap(PairCode("12345678")).tag)
+    }
+
     func testGroupMatchesTheOtherApps() throws {
         let secret = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
         let group = try XCTUnwrap(ConnectGroup(secret))
