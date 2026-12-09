@@ -20,6 +20,9 @@ import java.io.File
 internal val appContext by lazy { android.content.Context(File(System.getProperty("user.home"), ".opentune")) }
 
 fun main(args: Array<String>) {
+    // The Mac's own title bar (it slides down in full screen) is light unless asked to follow the system.
+    // shortcut: follows macOS, not the app's own theme setting; match that if anyone mixes the two.
+    System.setProperty("apple.awt.application.appearance", "system")
     if ("--self-check" in args) return selfCheck()
     // Library logs to desktop.log, set before any library asks for its logger.
     Logging.install()
@@ -78,6 +81,7 @@ fun main(args: Array<String>) {
     com.opentune.data.lyrics.LyricsTranslator.init(appContext)
     com.opentune.data.together.Together.attach(DesktopRoomPlayer)
     Player.intercept = com.opentune.data.together.Together::intercept
+    Player.restore()
     DesktopConnect.start()
     Runtime.getRuntime().addShutdownHook(Thread { DesktopConnect.stop(waitForLeave = true) })
     // What's playing, to the listener's Discord profile and Last.fm scrobbles, when they've turned them on.

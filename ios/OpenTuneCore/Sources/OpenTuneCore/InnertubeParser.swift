@@ -180,11 +180,17 @@ public enum InnertubeParser {
         let header = headerRenderers.lazy.compactMap { root.collect($0).first }.first
         let title = header.o("title").runs()
         let subtitle = headerCreditLines.map { header.o($0).runs() }.filter { !$0.isEmpty }.uniqued().joined(separator: " • ")
-        let songs = playlistShelfSongs(root) ?? collectSongsDeep(root)
+        let cover = header.map { $0.collect("musicThumbnailRenderer").first.o("thumbnail").a("thumbnails")?.bestThumbnail } ?? nil
+        // An album's tracks come without pictures: they take the album's.
+        let songs = (playlistShelfSongs(root) ?? collectSongsDeep(root)).map { song in
+            var song = song
+            if (song.thumbnailUrl ?? "").isEmpty { song.thumbnailUrl = cover }
+            return song
+        }
         return CollectionPage(
             title: title,
             subtitle: subtitle,
-            thumbnailUrl: header.map { $0.collect("musicThumbnailRenderer").first.o("thumbnail").a("thumbnails")?.bestThumbnail } ?? nil,
+            thumbnailUrl: cover,
             description: parseDescription(root),
             songs: songs
         )

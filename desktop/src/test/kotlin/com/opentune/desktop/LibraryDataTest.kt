@@ -69,6 +69,44 @@ class LibraryDataTest {
         assertEquals(AccountPlaylistKey("PLroad"), list[1].key)
     }
 
+    @Test fun playlistsKeepTheirFolderAndDates() {
+        Library.useFile(java.nio.file.Files.createTempDirectory("librarydata").resolve("desktop.json").toFile())
+        val id = Library.createPlaylist("Gym")
+        Library.movePlaylist(id, " Artists ")
+        val p = Library.playlists.value.single()
+        assertEquals("Artists", p.folder)
+        assertTrue(p.createdAt > 0)
+        assertTrue(comparePlaylists(p.copy(name = "a"), p.copy(name = "B"), "name") < 0)
+        Library.movePlaylist(id, "")
+        assertEquals(null, Library.playlists.value.single().folder)
+    }
+
+    @Test fun recentsShowEachAlbumOnce() {
+        val a = song("one").copy(albumName = "Astroworld", artist = "Travis Scott")
+        val b = song("two").copy(albumName = "astroworld", artist = "Travis Scott, Drake")
+        val loose = song("three")
+        assertEquals(listOf(a.videoId, loose.videoId), recentAlbums(listOf(a, b, loose)).map { it.videoId })
+    }
+
+    @Test fun lastSessionReadsBackAndSkipsABadOne() {
+        val file = java.io.File.createTempFile("session", ".json").apply { deleteOnExit() }
+        val last = LastSession(listOf(Library.Saved("a", "A", "B")), 0, 42_000, 60_000)
+        last.write(file)
+        assertEquals(last, LastSession.read(file))
+        last.copy(index = 3).write(file)
+        assertEquals(null, LastSession.read(file))
+    }
+
+    @Test fun albumTracksWithoutAPictureTakeTheAlbums() {
+        val songs = listOf(song("a").copy(thumbnailUrl = ""), song("b").copy(thumbnailUrl = null), song("c").copy(thumbnailUrl = "own"))
+        assertEquals(listOf("album", "album", "own"), songs.withArt("album").map { it.thumbnailUrl })
+    }
+
+    @Test fun coversAreAskedForLarger() {
+        assertEquals("https://x/a=w544-h544-l90-rj", sharpCover("https://x/a=w120-h120-l90-rj"))
+        assertEquals("https://x/a.jpg", sharpCover("https://x/a.jpg"))
+    }
+
     @Test fun likedSongsFollowTheAccountAndThisComputer() {
         Library.useFile(java.nio.file.Files.createTempDirectory("librarydata").resolve("desktop.json").toFile())
         val here = song("here")

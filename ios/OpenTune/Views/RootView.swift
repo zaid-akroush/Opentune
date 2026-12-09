@@ -11,11 +11,15 @@ struct RootView: View {
         tabs
             .modifier(MiniPlayerPlacement(showing: player.current != nil, zoom: zoom) { showPlayer = true })
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.current != nil)
+            .overlay(alignment: .bottom) {
+                RemoteBar().padding(.horizontal, 8).padding(.bottom, player.current != nil ? 128 : 60)
+            }
             .modifier(PlayerPresentation(isPresented: $showPlayer, zoom: zoom))
             .background(Theme.background.ignoresSafeArea())
             // Downloads run from any screen, so their failures are told from here.
             .alert("Download failed", isPresented: Binding(get: { library.downloadError != nil }, set: { if !$0 { library.downloadError = nil } })) {
                 Button("OK", role: .cancel) {}
+                if !library.downloading.isEmpty { Button("OK to All") { library.muteDownloadErrors = true } }
             } message: { Text(library.downloadError ?? "") }
     }
 
@@ -137,6 +141,7 @@ struct MiniPlayerPlacement: ViewModifier {
  * sideways for the next or previous song, the bar following the finger.
  */
 struct MiniPlayer: View {
+    @EnvironmentObject private var clock: PlaybackClock
     @EnvironmentObject private var player: Player
     let zoom: Namespace.ID
     var inTabBar = false
@@ -228,8 +233,8 @@ struct MiniPlayer: View {
     private var progressLine: some View {
         GeometryReader { geo in
             Capsule().fill(Color.primary.opacity(0.35))
-                .frame(width: geo.size.width * (player.duration > 0 ? min(1, player.position / player.duration) : 0), height: 1.5)
-                .animation(.linear(duration: 0.25), value: player.position)
+                .frame(width: geo.size.width * (player.duration > 0 ? min(1, clock.position / player.duration) : 0), height: 1.5)
+                .animation(.linear(duration: 0.25), value: clock.position)
         }
         .frame(height: 1.5)
     }
@@ -254,5 +259,44 @@ extension View {
     /** Play turning into pause (and back) as one symbol morphing, on iOS 17 and later. */
     @ViewBuilder func contentTransitionSymbol() -> some View {
         if #available(iOS 17.0, *) { self.contentTransition(.symbolEffect(.replace)) } else { self }
+    }
+}
+
+/** What another of your devices has on, and one tap to carry on here from the same place. */
+struct RemoteBar: View {
+    @EnvironmentObject private var connect: ConnectController
+    @EnvironmentObject private var player: Player
+
+    /** One that's playing; with nothing loaded here, a paused one too. */
+    private var device: ConnectDevice? {
+        guard !player.isPlaying else { return nil }
+        return connect.devices.first { $0.playing && $0.track != nil }
+            ?? (player.current == nil ? connect.devices.first { $0.track != nil } : nil)
+    }
+
+    var body: some View {
+        if let device, let track = device.track {
+            Button { connect.playHere(from: device) } label: {
+                HStack(spacing: 12) {
+                    Artwork(url: track.thumb, size: Art.row, corner: 7).frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
+                        Label("\(device.playing ? "Playing" : "Paused") on \(device.name)", systemImage: device.playing ? "speaker.wave.2.fill" : "pause.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("Play here")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Theme.accent, in: Capsule())
+                }
+                .padding(.leading, 8).padding(.trailing, 10)
+                .frame(height: 56)
+                .contentShape(Rectangle())
+                .modifier(FloatingSurface(on: true))
+            }
+            .buttonStyle(.pressable(0.97))
+        }
     }
 }

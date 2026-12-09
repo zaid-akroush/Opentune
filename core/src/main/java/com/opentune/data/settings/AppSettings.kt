@@ -628,6 +628,8 @@ data class InterfaceSettings(
     /** The switches Lite mode turned off, as they were just before it; given back when it's turned off. */
     val liteSnapshot: LiteSwitches? = null,
     val reduceAnimation: Boolean = false,
+    /** Desktop: the player bar along the window's foot instead of its head. */
+    val playerAtBottom: Boolean = false,
     /**
      * "What's this song?" from Quick Settings, the widget or the icon's shortcut listens in a
      * small card over the app on screen instead of opening NepTune, while Android lets the app

@@ -599,6 +599,7 @@ private fun AppearanceSection() {
                 },
             ) { v -> AppSettings.updateUi { it.copy(glassStyle = v) } }
             ToggleRow("Smooth motion", "Pages glide in, covers lift under the pointer, rows rise into place", !ui.reduceAnimation, { on -> AppSettings.updateUi { it.copy(reduceAnimation = !on) } })
+            ToggleRow("Player at the bottom", "The play controls along the foot of the window", ui.playerAtBottom, { on -> AppSettings.updateUi { it.copy(playerAtBottom = on) } })
             ToggleRow("Artist signatures (beta)", "An artist's handwritten signature over their photo, in place of their name, when there's one", ui.artistSignatures, { on ->
                 AppSettings.updateUi { it.copy(artistSignatures = on) }
             })

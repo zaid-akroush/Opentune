@@ -15,6 +15,8 @@ import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -277,24 +279,73 @@ internal fun Sidebar(
                     row(if (playlists.isEmpty()) Glyph.Add else Glyph.PlayList, if (playlists.isEmpty()) "New playlist" else "Playlists", Shelf.PLAYLISTS)
                     row(Glyph.People, "Listen together", Tab.TOGETHER)
                 }
-                if (playlists.isNotEmpty()) ChromeGroupLabel("Playlists", names, fold, Modifier.graphicsLayer { alpha = 1f - fold })
+                // Yours in their folders, then yours outside one, then the account's.
+                var openFolders by remember { mutableStateOf(emptySet<String>()) }
+                var foldering by remember { mutableStateOf<String?>(null) }
+                var sorting by remember { mutableStateOf(false) }
+                val sort = PlaylistSort.by
+                val folders = local.mapNotNull { it.folder }.distinct().sortedBy { it.lowercase() }
+                val mine = local.sortedWith(Comparator { a, b -> comparePlaylists(a, b, sort) })
+                val rows: List<Any> = folders.flatMap { f ->
+                    listOf<Any>(f) + if (f in openFolders) mine.filter { it.folder == f }.map { LibPlaylist.Local(it) } else emptyList()
+                } + mine.filter { it.folder == null }.map { LibPlaylist.Local(it) } + playlists.filterIsInstance<LibPlaylist.OnAccount>()
+                foldering?.let { id ->
+                    NameDialog("New folder", "", "Create", onDismiss = { foldering = null }) { name -> Library.movePlaylist(id, name); foldering = null }
+                }
+                if (playlists.isNotEmpty()) Box(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - fold }) {
+                    ChromeGroupLabel("Playlists", names, fold)
+                    if (!folded) Box(Modifier.align(Alignment.BottomEnd).padding(end = CHROME_SIDE_INSET, bottom = 3.dp)) {
+                        Text(
+                            "Sort", style = Type.subhead, color = Ink.secondary,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { sorting = true }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        if (sorting) WebMenu(MenuAnchor.BelowEnd, { sorting = false }, "Sort playlists") {
+                            PlaylistSort.choices.forEach { (key, label) -> WebMenuItem(label, checked = sort == key) { PlaylistSort.set(key) } }
+                        }
+                    }
+                }
                 // Each playlist has the same glyph, so the folded rail leaves them out.
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth().selectableGroup().onGloballyPositioned { track.list = it.boundsInWindow() },
                     contentPadding = PaddingValues(horizontal = CHROME_SIDE_INSET, vertical = 2.dp),
                 ) {
-                    items(playlists, key = { it.key }) { p ->
+                    items(rows, key = { if (it is LibPlaylist) it.key else "folder:$it" }) { row ->
                         if (fold < 1f) Box(
                             Modifier.fillMaxWidth().height(lerp(CHROME_ROW + CHROME_ROW_GAP, 0.dp, fold)).clipToBounds().graphicsLayer { alpha = 1f - fold },
                         ) {
-                            ChromeNavRow(
-                                Glyph.Queue, p.title, p.key, selected == p.key, folded, names, track, iconSize = 16.dp,
-                            ) {
-                                when (p) {
-                                    is LibPlaylist.Local -> onPick(p.key)
-                                    // The account's opens as its page on YouTube Music.
-                                    is LibPlaylist.OnAccount -> onPick(p.item)
+                            if (row !is LibPlaylist) {
+                                val folder = row as String
+                                val shown = folder in openFolders
+                                ChromeNavRow(
+                                    if (shown) Glyph.ChevronDown else Glyph.ChevronRight, folder, "folder:$folder", false, folded, names, track, iconSize = 16.dp,
+                                ) { openFolders = if (shown) openFolders - folder else openFolders + folder }
+                            } else {
+                                val mineOne = (row as? LibPlaylist.Local)?.playlist
+                                val item = @Composable {
+                                    Box(Modifier.padding(start = if (mineOne?.folder != null) 14.dp else 0.dp)) {
+                                        ChromeNavRow(
+                                            Glyph.Queue, row.title, row.key, selected == row.key, folded, names, track, iconSize = 16.dp,
+                                            art = { m ->
+                                                when (row) {
+                                                    is LibPlaylist.Local -> Mosaic(row.playlist.covers, m, RoundedCornerShape(4.dp))
+                                                    is LibPlaylist.OnAccount -> CoverFill(row.item.thumbnailUrl, m)
+                                                }
+                                            },
+                                        ) {
+                                            when (row) {
+                                                is LibPlaylist.Local -> onPick(row.key)
+                                                // The account's opens as its page on YouTube Music.
+                                                is LibPlaylist.OnAccount -> onPick(row.item)
+                                            }
+                                        }
+                                    }
                                 }
+                                // Right-click one of yours to move it between folders.
+                                if (mineOne == null) item() else ContextMenuArea(items = {
+                                    folders.filter { it != mineOne.folder }.map { f -> ContextMenuItem("Move to $f") { Library.movePlaylist(mineOne.id, f) } } +
+                                        ContextMenuItem("New folder…") { foldering = mineOne.id } +
+                                        listOfNotNull(mineOne.folder?.let { ContextMenuItem("Remove from folder") { Library.movePlaylist(mineOne.id, "") } })
+                                }) { item() }
                             }
                         }
                     }
@@ -427,6 +478,8 @@ private fun ChromeNavRow(
     names: Float,
     track: ChromePillTrack,
     iconSize: Dp = 18.dp,
+    /** A picture in place of the icon: a playlist's cover. */
+    art: (@Composable (Modifier) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val hover = remember { MutableInteractionSource() }
@@ -447,7 +500,8 @@ private fun ChromeNavRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = glyphInk, modifier = Modifier.size(iconSize))
+                if (art != null) art(Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)))
+                else Icon(icon, null, tint = glyphInk, modifier = Modifier.size(iconSize))
             }
             Spacer(Modifier.width(10.dp))
             // Folded, the name only fades: it stays for screen readers, and the tooltip names the icon.
@@ -575,10 +629,23 @@ internal fun TopBar(
     val repeat by Player.repeat.collectAsState()
     val has = song != null
     val frost = MaterialTheme.colorScheme.background.copy(alpha = 0.8f)
-    BoxWithConstraints(modifier.fillMaxWidth().height(TOP_BAR_HEIGHT + DesktopWindow.topInset)) {
+    // At the window's foot there are no window buttons to leave room for.
+    val atBottom = AppSettings.ui.collectAsState().value.playerAtBottom
+    val inset = if (atBottom) 0.dp else DesktopWindow.topInset
+    BoxWithConstraints(modifier.fillMaxWidth().height(TOP_BAR_HEIGHT + inset)) {
+        val barWidth = maxWidth
+        // Right-click anywhere on the bar to move it; also in Settings.
+        ContextMenuArea(items = {
+            listOf(ContextMenuItem(if (atBottom) "Move player to top" else "Move player to bottom") { AppSettings.updateUi { it.copy(playerAtBottom = !atBottom) } })
+        }) { Box(Modifier.fillMaxSize()) {
         // Frosted over the page sliding under it; solid with blur turned off. Drawn a hair past the
         // bar's top and sides, so the glass's hairline shows only along its foot, where the page meets it.
-        Box(
+        // At the foot it's solid, with a line along its head: rows read straight through the glass there.
+        if (atBottom) {
+            val solid = MaterialTheme.colorScheme.background
+            val line = Ink.hairline
+            Box(Modifier.matchParentSize().background(solid).drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) })
+        } else Box(
             Modifier.matchParentSize().layout { measurable, constraints ->
                 val over = 1.dp.roundToPx()
                 val glass = measurable.measure(
@@ -587,15 +654,15 @@ internal fun TopBar(
                 layout(constraints.maxWidth, constraints.maxHeight) { glass.place(-over, -over) }
             }.glass(RectangleShape, frost),
         )
-        val slider = maxWidth >= 1120.dp
-        val full = maxWidth >= 860.dp
-        val roomy = maxWidth >= 680.dp
+        val slider = barWidth >= 1120.dp
+        val full = barWidth >= 860.dp
+        val roomy = barWidth >= 680.dp
         // On the narrowest window the speaker and lyrics step aside too (the full player has both).
-        val tight = maxWidth < 560.dp
+        val tight = barWidth < 560.dp
         // Its empty parts move the window, where the app draws the title bar.
         Box(Modifier.matchParentSize().windowDrag())
         Row(
-            Modifier.fillMaxSize().padding(top = DesktopWindow.topInset).padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().padding(top = inset).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Back and forward stand apart from the music's own controls.
@@ -637,6 +704,7 @@ internal fun TopBar(
                 ChromeAvatar(accountOpen, onAccount)
             }
         }
+        } }
     }
 }
 

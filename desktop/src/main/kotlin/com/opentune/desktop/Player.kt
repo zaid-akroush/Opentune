@@ -155,6 +155,10 @@ object Player {
     private var fallbackGen = -1
     /** Whether the listener wants sound: true from play until pause. */
     @Volatile private var wanted = false
+    /** Where a song brought back from last time starts once play is pressed, and how long it is. */
+    @Volatile private var resumeAt = 0L
+    @Volatile private var resumeLength = 0L
+    private val sessionFile by lazy { java.io.File(appContext.getFilesDir().parentFile, "session.json") }
     private var upgradeJob: Job? = null
     private var aheadJob: Job? = null
     /** How long the song playing has been heard; read every quarter second (see listenStarted). */
@@ -219,6 +223,35 @@ object Player {
      * acting here. Returns true when the room took the control.
      */
     @Volatile internal var intercept: ((com.opentune.data.together.Together.Control) -> Boolean)? = null
+
+    /** Brings back last time's queue and place, paused, and keeps them saved from here on. */
+    fun restore() {
+        LastSession.read(sessionFile)?.takeIf { _queue.value.isEmpty() }?.let { last ->
+            synchronized(edits) { newQueue(); _queue.value = last.queue.map { it.toSong() } }
+            _index.value = last.index
+            resumeAt = last.positionMs
+            resumeLength = last.durationMs
+        }
+        // shortcut: the whole queue rewritten every 5 s while it changes; split it if queues get huge.
+        scope.launch {
+            var written: LastSession? = null
+            while (true) {
+                delay(5_000)
+                written = save(written)
+            }
+        }
+        Runtime.getRuntime().addShutdownHook(Thread { save(null) })
+    }
+
+    @Synchronized
+    private fun save(written: LastSession?): LastSession? = runCatching {
+        val i = _index.value
+        val queue = _queue.value
+        if (i !in queue.indices) return@runCatching written
+        val now = LastSession(queue.map { with(Library) { it.saved() } }, i, positionMs(), durationMs())
+        if (now != written) now.write(sessionFile)
+        now
+    }.onFailure { System.err.println("Player: couldn't save the queue: $it") }.getOrDefault(written)
 
     fun play() { if (!wanted) toggle() }
     fun pause() { if (wanted) toggle() }
@@ -368,7 +401,7 @@ object Player {
 
     fun toggle() {
         if (intercept?.invoke(com.opentune.data.together.Together.Control.PlayPause) == true) return
-        val e = synchronized(gate) { engine } ?: return current?.let { open(_index.value) } ?: Unit
+        val e = synchronized(gate) { engine } ?: return current?.let { open(_index.value, resumeAt) } ?: Unit
         wanted = !wanted
         _wanted.value = wanted
         if (wanted) e.play() else e.pause()
@@ -462,7 +495,7 @@ object Player {
         if (byHand && intercept?.invoke(com.opentune.data.together.Together.Control.Seek(ms)) == true) return
         // A chain or a fade set for the old place in the song is set again from the new one on the next tick.
         synchronized(gate) { if (prepared?.linked == true) dropPrepared() }
-        synchronized(gate) { engine }?.seek(ms)
+        synchronized(gate) { engine }.let { if (it != null) it.seek(ms) else resumeAt = ms }
         if (byHand) _seeks.tryEmit(Unit)
     }
 
@@ -519,11 +552,13 @@ object Player {
         seekTo((positionMs() + by).coerceIn(0L, if (length > 0) length - 1_000 else Long.MAX_VALUE))
     }
 
-    fun positionMs(): Long = synchronized(gate) { engine }?.positionMs() ?: 0L
-    fun durationMs(): Long = synchronized(gate) { engine }?.durationMs() ?: 0L
+    fun positionMs(): Long = synchronized(gate) { engine }?.positionMs() ?: resumeAt
+    fun durationMs(): Long = synchronized(gate) { engine }?.durationMs() ?: resumeLength
 
     private fun open(i: Int, atMs: Long = 0) {
         val song = _queue.value.getOrNull(i) ?: return
+        resumeAt = 0
+        resumeLength = 0
         // The song after this one, already decoding: it takes over at once.
         val ready = synchronized(gate) { prepared?.takeIf { it.song.videoId == song.videoId && atMs == 0L && it.failed == null } }
         if (ready != null) return adopt(ready, i, fresh = true)

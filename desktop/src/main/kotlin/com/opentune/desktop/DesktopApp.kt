@@ -225,6 +225,15 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
     }
 
     DesktopTheme(artworkSeed = rememberArtworkSeed(song?.thumbnailUrl)) {
+        // What the system paints where a resize hasn't been drawn yet: the app's own colour, not Java's white.
+        val windowColour = androidx.compose.material3.MaterialTheme.colorScheme.background
+        androidx.compose.runtime.LaunchedEffect(windowColour) {
+            if (!WindowsFrame.transparent) DesktopWindow.window?.let { w ->
+                val c = java.awt.Color(windowColour.red, windowColour.green, windowColour.blue)
+                w.background = c
+                (w as? javax.swing.JFrame)?.contentPane?.background = c
+            }
+        }
         // Windows 11's Mica or Acrylic behind the window, when it's on: the page lets it through.
         val material by WindowsFrame.activeMaterial.collectAsState()
         val chosenMaterial by WindowsFrame.material.collectAsState()
@@ -313,8 +322,8 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     ) {
                         // The page is what the frosted player bar blurs; every page starts below it.
                         CompositionLocalProvider(
-                            LocalPageTop provides TOP_BAR_HEIGHT + DesktopWindow.topInset,
-                            LocalPageBottom provides 40.dp,
+                            LocalPageTop provides DesktopWindow.topInset + if (ui.playerAtBottom) 0.dp else TOP_BAR_HEIGHT,
+                            LocalPageBottom provides 40.dp + if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp,
                             com.opentune.ui.components.LocalHazeState provides haze.takeIf { !ui.reduceBlur },
                         ) {
                             Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f)) {
@@ -342,7 +351,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                                 panel = panel.takeIf { panelShown },
                                 onPanel = { p -> panel = if (panel == p && panelShown) null else p },
                                 onOpenPlayer = { playerOpen = true },
-                                modifier = Modifier.align(Alignment.TopCenter),
+                                modifier = Modifier.align(if (ui.playerAtBottom) Alignment.BottomCenter else Alignment.TopCenter),
                                 panelRoom = roomForPanel,
                                 onQueuePage = { go(Page(Tab.QUEUE)) },
                                 onAccount = { accountOpen = !accountOpen },
@@ -351,7 +360,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                                 onForward = forward,
                             )
                             // Songs picked on the page: what can be done with them, over its foot.
-                            PageSelectionBar(page, Modifier.align(Alignment.BottomCenter))
+                            PageSelectionBar(page, Modifier.align(Alignment.BottomCenter).padding(bottom = if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))
                         }
                     }
                     val shown = rememberLast(panel)
@@ -388,7 +397,8 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     }
                 }
 
-                NoticePill(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp))
+                RemotePill(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp + if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))
+                NoticePill(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp + if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))
                 // A newer release, until it's closed for that version (Updates).
                 UpdateBanner(Modifier.align(Alignment.TopCenter).padding(top = 56.dp))
                 if (helpOpen) ShortcutsDialog { helpOpen = false }
@@ -795,7 +805,9 @@ internal fun CollectionPage(item: ShelfItem, onBack: () -> Unit = {}) {
         if (listing != null) return@LaunchedEffect
         runCatching { Pages.listing(id) { listing = it } }.onSuccess { listing = it }.onFailure { if (listing == null) failed = true }
     }
-    val songs = listing?.songs
+    // A card with no picture takes one from its songs.
+    val art = item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: listing?.songs?.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf(String::isNotBlank) }
+    val songs = listing?.songs?.withArt(art)
     val owned = listing?.owned == true
     val privacy = listing?.privacy
     val kinds = setOf("Album", "Single", "EP", "Playlist", "Podcast") + com.opentune.data.model.PlaylistPrivacy.entries.map { it.label }
@@ -832,10 +844,10 @@ internal fun CollectionPage(item: ShelfItem, onBack: () -> Unit = {}) {
             com.opentune.data.innertube.Innertube.removeFromPlaylist(id, listOf(entry to song.videoId))
         }
     }
-    CollectionLayout(title, item.thumbnailUrl, songs, failed, onRemove = remove, album = title.takeIf { album }) {
+    CollectionLayout(title, art, songs, failed, onRemove = remove, album = title.takeIf { album }) {
         CollectionHero(
-            cover = { m -> CoverFill(item.thumbnailUrl, m) },
-            coverUrl = item.thumbnailUrl, kind = listOfNotNull(kind, year, privacy?.label).joinToString(" • "), title = title,
+            cover = { m -> CoverFill(art, m) },
+            coverUrl = art, kind = listOfNotNull(kind, year, privacy?.label).joinToString(" • "), title = title,
             subtitle = owner,
             songs = songs,
             extra = {
@@ -995,7 +1007,7 @@ internal fun Cover(url: String?, size: Dp, shape: Shape, modifier: Modifier = Mo
     val context = LocalPlatformContext.current
     AsyncImage(
         // A song on your own server carries a reference to its cover, without the credentials.
-        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(url)).crossfade(260).build() },
+        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(sharpCover(url))).crossfade(260).build() },
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.size(size).aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),

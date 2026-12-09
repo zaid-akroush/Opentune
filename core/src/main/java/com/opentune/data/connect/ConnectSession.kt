@@ -170,7 +170,14 @@ internal class ConnectSession(
      * starting over doesn't count as taking it.
      */
     private val took: Long = 0,
+    /** This device's playlists and likes, when it shares them with the others. */
+    private val library: ConnectLibrary? = null,
 ) {
+    /** Library parts still to send, and to whom; a couple go each tick, as relays turn bursts away. */
+    private val outgoing = ArrayDeque<Pair<String, SyncPart>>()
+    private var offered: SyncIndex? = null
+    private var offeredAt = 0L
+    private var indexCheckedAt = 0L
     private val key = Schnorr.newPrivateKey()
     private val myPub = Schnorr.publicKey(key).toHex()
     private val outbox = Channel<Pair<ConnectMsg, ConnectGroup>>(Channel.UNLIMITED)
@@ -582,7 +589,9 @@ internal class ConnectSession(
                 if (!newer(lastPresence, msg)) return touch(msg.from, now)
                 setDevice((known ?: Device(msg.from, msg.name, msg.form, now)).copy(name = msg.name, form = msg.form, lastSeen = now))
                 // A device just arrived: tell it about this one straight away, and learn its clock.
-                if (known == null) { sayPresence(); sayState(force = true); ping(msg.from, now) }
+                // [Presence.reply]: one back from the background, still known here, asking what it missed.
+                if (known == null || msg.reply) { sayPresence(); sayState(force = true) }
+                if (known == null) ping(msg.from, now)
             }
             is State -> onState(msg, known, now)
             is Leave -> {
@@ -627,6 +636,14 @@ internal class ConnectSession(
                 p.job.cancel()
                 refresh()
                 p.onAck(msg)
+            }
+            is ConnectMsg.Library -> if (msg.to == myId && library != null) {
+                msg.have?.let { have ->
+                    val parts = library.answer(have)
+                    if (msg.reply) send(ConnectMsg.Library(myId, ++seq, clock(), to = msg.from, have = library.index()))
+                    if (outgoing.none { it.first == msg.from }) parts.forEach { outgoing.addLast(msg.from to it) }
+                }
+                msg.part?.let(library::merge)
             }
             is Ping -> {
                 touch(msg.from, now)
@@ -774,8 +791,10 @@ internal class ConnectSession(
             gone.forEach { devices.remove(it); offsets.remove(it); pinged.remove(it) }
             refresh()
         }
-        if (now - lastPresenceSent >= timings.presenceMs) sayPresence()
+        // A paused song is said again too, so a device that missed it still shows where to carry on.
+        if (now - lastPresenceSent >= timings.presenceMs) { sayPresence(); if (mine?.playing != true) sayState() }
         if (mine?.playing == true && now - lastStateSent >= timings.stateMs) sayState()
+        syncTick(now)
         // Each device's clock, measured again now and then; a few quick tries for one not yet measured
         // (a device too old to answer is left at the slow pace after those).
         for (d in devices.values) {
@@ -783,6 +802,21 @@ internal class ConnectSession(
             val wait = if (offsets[d.id] == null && (p?.unanswered ?: 0) < PING_TRIES) minOf(timings.presenceMs, PING_RETRY_MS) else timings.presenceMs
             if (p == null || now - p.at >= wait) ping(d.id, now)
         }
+    }
+
+    /** The index goes out when the library changes, and each minute in case something was lost. */
+    private fun syncTick(now: Long) {
+        repeat(2) {
+            val (to, part) = outgoing.removeFirstOrNull() ?: return@repeat
+            if (to in devices) send(ConnectMsg.Library(myId, ++seq, now, to = to, part = part))
+        }
+        if (library == null || devices.isEmpty() || outgoing.isNotEmpty() || now - indexCheckedAt < 5_000) return
+        indexCheckedAt = now
+        val index = library.index()
+        if (index == offered && now - offeredAt < 60_000) return
+        offered = index
+        offeredAt = now
+        devices.keys.forEach { send(ConnectMsg.Library(myId, ++seq, now, to = it, reply = true, have = index)) }
     }
 
     private fun sayPresence() {

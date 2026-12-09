@@ -299,12 +299,15 @@ internal fun LockupArt(
     }
 }
 
+/** YouTube Music hands out 120px pictures, soft on a Retina card: the same picture, asked for larger. */
+internal fun sharpCover(url: String?): String? = url?.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+
 /** The cover filling its frame, cropped to it. */
 @Composable
 internal fun CoverFill(url: String?, modifier: Modifier) {
     val context = coil3.compose.LocalPlatformContext.current
     coil3.compose.AsyncImage(
-        model = remember(url) { coil3.request.ImageRequest.Builder(context).data(com.opentune.data.subsonic.Subsonic.resolveCover(url)).crossfade(200).build() },
+        model = remember(url) { coil3.request.ImageRequest.Builder(context).data(com.opentune.data.subsonic.Subsonic.resolveCover(sharpCover(url))).crossfade(200).build() },
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         modifier = modifier,

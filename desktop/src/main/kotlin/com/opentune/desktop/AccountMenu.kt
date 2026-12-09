@@ -139,7 +139,9 @@ private fun ChromeAccountPopover(onDismiss: () -> Unit, onSettings: () -> Unit, 
                     val right = anchor?.let { (it.right - origin.x).roundToInt() } ?: (constraints.maxWidth - edge)
                     val top = anchor?.let { (it.bottom - origin.y).roundToInt() + gap } ?: (TOP_BAR_HEIGHT + DesktopWindow.topInset).roundToPx()
                     val x = (right - p.width).coerceIn(edge, (constraints.maxWidth - p.width - edge).coerceAtLeast(edge))
-                    layout(constraints.maxWidth, constraints.maxHeight) { p.place(x, top) }
+                    // Above the picture instead when the bar is at the window's foot.
+                    val above = anchor?.takeIf { it.top - origin.y > constraints.maxHeight / 2 }?.let { (it.top - origin.y).roundToInt() - gap - p.height }
+                    layout(constraints.maxWidth, constraints.maxHeight) { p.place(x, above?.coerceAtLeast(edge) ?: top) }
                 }
                 .width(470.dp).widthIn(max = maxWidth - margin * 2)
                 .shadow(28.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))

@@ -11,6 +11,10 @@ enum RepeatMode: String {
     var next: RepeatMode { self == .off ? .all : self == .all ? .one : .off }
 }
 
+@MainActor final class PlaybackClock: ObservableObject {
+    @Published var position: Double = 0
+}
+
 /**
  * What's playing and what's next. One AVPlayer, fed a stream URL per song as
  * its turn comes (URLs go stale, so nothing is resolved ahead of time except
@@ -25,7 +29,12 @@ final class Player: ObservableObject {
     @Published private(set) var index: Int = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isBuffering = false
-    @Published private(set) var position: Double = 0
+    /** Apart from the rest: it changes four times a second, and only the progress bar and lyrics should redraw that often. */
+    let clock = PlaybackClock()
+    private(set) var position: Double {
+        get { clock.position }
+        set { clock.position = newValue }
+    }
     @Published private(set) var duration: Double = 0
     @Published private(set) var error: String?
     @Published private(set) var lyrics: Lyrics?
@@ -144,6 +153,20 @@ final class Player: ObservableObject {
         shuffled = true
     }
 
+    /** A queue handed over from another device, from where it had got to. */
+    func take(_ songs: [Song], from start: Int, at seconds: Double, playing: Bool) {
+        guard songs.indices.contains(start) else { return }
+        radioTask?.cancel()
+        radioTask = nil
+        radioRun += 1
+        queue = songs
+        index = start
+        unshuffled = nil
+        shuffled = false
+        origins = [:]
+        load(autoplay: playing, at: seconds > 0 ? seconds : nil)
+    }
+
     func playNext(_ song: Song) {
         guard current != nil else { return play([song]) }
         queue.removeAll { $0.videoId == song.videoId && $0.videoId != current?.videoId }
@@ -199,7 +222,7 @@ final class Player: ObservableObject {
         if isPlaying { player.pause() } else {
             // A timer that ran out while paused doesn't stop the music the moment it starts again.
             if let sleepAt, sleepAt.timeIntervalSinceNow <= 0 { sleep(inMinutes: nil) }
-            if player.currentItem == nil { load() } else { player.play() }
+            if player.currentItem == nil || error != nil { retry() } else { player.play() }
         }
     }
 
@@ -228,7 +251,7 @@ final class Player: ObservableObject {
     }
 
     /** Tries the song playing now again from the start, every stream afresh. */
-    func retry() { load(sameListen: true) }
+    func retry() { load(sameListen: true, at: position > 1 ? position : nil) }
 
     func next() {
         if index + 1 < queue.count {
@@ -262,7 +285,7 @@ final class Player: ObservableObject {
 
     // MARK: Loading
 
-    private func load(autoplay play: Bool = true, sameListen: Bool = false) {
+    private func load(autoplay play: Bool = true, sameListen: Bool = false, at: Double? = nil) {
         guard let song = current else { return }
         // The song before ends here (skipped, or played to its end) and this one's listen begins.
         if !sameListen || listenSong?.videoId != song.videoId {
@@ -272,7 +295,7 @@ final class Player: ObservableObject {
         loadTask?.cancel()
         error = nil
         countedPlay = false
-        position = 0
+        position = at ?? 0
         duration = Double(song.durationMs) / 1000
         isBuffering = true
         player.pause()
@@ -283,11 +306,11 @@ final class Player: ObservableObject {
         if let offline = library.offline(song.videoId) {
             let item = AVPlayerItem(url: offline.url)
             setLoudness(offline.loudnessDb)
-            start(item, playing: play)
+            start(item, playing: play, at: at)
             return
         }
         triedSources = []
-        resolve(song, playing: play, resumeAt: nil)
+        resolve(song, playing: play, resumeAt: at)
     }
 
     /**
@@ -314,6 +337,10 @@ final class Player: ObservableObject {
                 guard !Task.isCancelled, let self, self.current?.videoId == song.videoId else { return }
                 self.isBuffering = false
                 self.error = Self.describe(error)
+                // A refusal (403) is YouTube's mood, not the song: stay on it for a retry. A stream
+                // already tried and failed counts, since running out of others reads as "no stream".
+                if !self.triedSources.isEmpty { return }
+                if case Innertube.Failure.refused = error { return }
                 // Skip what can't be played rather than stopping the music.
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if self.current?.videoId == song.videoId, self.index + 1 < self.queue.count { self.next() }

@@ -163,8 +163,10 @@ object Pages {
         val page = Innertube.browse(browseId)
         if (browseId.startsWith("UC")) return InnertubeParser.parseArtistPage(page).songs
         if (browseId.startsWith("MPSP")) return PodcastParser.parseShow(browseId, page).episodes.map { it.toSong() }
-        return InnertubeParser.parsePlaylistShelf(page)?.songs?.takeIf { it.isNotEmpty() }
+        val songs = InnertubeParser.parsePlaylistShelf(page)?.songs?.takeIf { it.isNotEmpty() }
             ?: InnertubeParser.collectSongsDeep(page)
+        // An album's tracks come without pictures. Filled here, where every route to an album loads them.
+        return songs.withArt(InnertubeParser.parseBrowseHeader(page)?.thumbnailUrl)
     }
 
     /**
@@ -254,3 +256,7 @@ object Pages {
         }
     }.distinctBy { it.videoId }
 }
+
+/** [art] for each song that has no picture of its own. */
+internal fun List<com.opentune.data.model.Song>.withArt(art: String?) =
+    map { if (it.thumbnailUrl.isNullOrBlank()) it.copy(thumbnailUrl = art) else it }

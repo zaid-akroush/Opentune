@@ -15,8 +15,10 @@ final class Library: ObservableObject {
     @Published private(set) var downloading: [String: Double] = [:]
     /** The last download that failed, for a message. */
     @Published var downloadError: String?
+    /** "OK to All": no more failure alerts until the downloads under way are done. */
+    var muteDownloadErrors = false
 
-    private let store: LibraryStore
+    let store: LibraryStore
     private var downloadTasks: [String: Task<Void, Never>] = [:]
     private var waiting: [Song] = []
 
@@ -83,6 +85,11 @@ final class Library: ObservableObject {
         refresh()
     }
 
+    func movePlaylist(_ id: String, toFolder name: String?) {
+        store.movePlaylist(id, toFolder: name)
+        refresh()
+    }
+
     func deletePlaylist(_ id: String) {
         store.deletePlaylist(id)
         refresh()
@@ -135,6 +142,7 @@ final class Library: ObservableObject {
     }
 
     private func startDownloads() {
+        if downloadTasks.isEmpty, waiting.isEmpty { muteDownloadErrors = false }
         while downloadTasks.count < 2, !waiting.isEmpty {
             let song = waiting.removeFirst()
             let id = song.videoId
@@ -152,7 +160,7 @@ final class Library: ObservableObject {
                     self.store.addDownload(DownloadedSong(song: song, fileName: name, bytes: bytes, loudnessDb: stream.loudnessDb))
                 } catch is CancellationError {
                 } catch {
-                    if !Task.isCancelled { self.downloadError = "Couldn't save “\(song.title)”. \(error)" }
+                    if !Task.isCancelled, !self.muteDownloadErrors { self.downloadError = "Couldn't save “\(song.title)”. \(error)" }
                 }
                 self.downloadTasks[id] = nil
                 self.downloading[id] = nil
@@ -199,7 +207,7 @@ final class Library: ObservableObject {
         refresh()
     }
 
-    private func refresh() {
+    func refresh() {
         liked = store.liked
         recent = store.recentSongs(limit: 20)
         historyCount = store.history.count

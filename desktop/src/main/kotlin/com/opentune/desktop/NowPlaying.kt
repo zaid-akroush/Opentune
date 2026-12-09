@@ -122,6 +122,8 @@ internal fun rememberProgress(song: Song): Progress {
             delay(250)
         }
     }
+    // A seek shows at once: left to the next read, the line jumps back to the old place for a moment.
+    LaunchedEffect(Unit) { Player.seeks.collect { position = Player.positionMs() } }
     return Progress(position, duration)
 }
 
@@ -130,7 +132,7 @@ internal fun rememberProgress(song: Song): Progress {
 internal fun Artwork(url: String?, modifier: Modifier, shape: Shape) {
     val context = LocalPlatformContext.current
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(url)).crossfade(260).build() },
+        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(sharpCover(url))).crossfade(260).build() },
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),

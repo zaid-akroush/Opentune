@@ -7,6 +7,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -170,9 +172,7 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit) {
     ) {
         banners.forEach { b -> item(key = "banner:${b.id}") { DashboardBanner(b) } }
         if (recent.isNotEmpty()) item(key = "recents") {
-            SongGrid("Recents", recent.take(40), radio = true, actions = {
-                PageIconButton(Glyph.Shuffle, "Shuffle recents") { Player.playAll(recent.shuffled(), 0) }
-            })
+            RecentAlbums(recent.take(60))
         }
         if (mixes.isNotEmpty() || speedDial.isNotEmpty()) item(key = "picks") {
             ShelfSection("Top picks for you", "Made from what you play") { TopPicks(mixes, speedDial.take(8), onOpenMix = { onOpenAny(it) }) }
@@ -939,6 +939,62 @@ internal fun LibraryShelfPage(shelf: Shelf, onShelf: (Shelf) -> Unit, onPlaylist
     }
 }
 
+/** Names A to Z; dates newest first. */
+internal fun comparePlaylists(a: Library.Playlist, b: Library.Playlist, sort: String): Int = when (sort) {
+    "name" -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+    "modified" -> b.modifiedAt.compareTo(a.modifiedAt)
+    else -> b.createdAt.compareTo(a.createdAt)
+}
+
+/** The chosen order, kept between starts, and the same for the sidebar and the Playlists page. */
+internal object PlaylistSort {
+    private val prefs = java.util.prefs.Preferences.userRoot().node("com/opentune/desktop")
+    private val state = mutableStateOf(prefs.get("playlistSort", "added"))
+    val by: String get() = state.value
+    val choices = listOf("name" to "Name", "added" to "Date added", "modified" to "Date modified")
+    fun set(value: String) {
+        state.value = value
+        prefs.put("playlistSort", value)
+    }
+}
+
+/** The songs already asked about their album this run, so one without isn't asked on every visit. */
+private val albumAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+/** One entry per album, most recently played first; a song whose album isn't known stands for itself. */
+internal fun recentAlbums(recent: List<Song>): List<Song> =
+    recent.groupBy { it.albumName?.takeIf { n -> n.isNotBlank() }?.let { n -> n.lowercase() + "|" + it.artist.substringBefore(',').lowercase() } ?: it.albumId ?: it.videoId }
+        // The newest play stands for the album, with a picture from any of them if it has none.
+        .values.map { songs -> songs.first().let { s -> if (!s.thumbnailUrl.isNullOrBlank()) s else s.copy(thumbnailUrl = songs.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf(String::isNotBlank) }) } }
+
+/** Recents as the albums they were played from. */
+@Composable
+private fun RecentAlbums(recent: List<Song>) {
+    // What a song doesn't say about its album, YouTube Music's watch data does; learnt once and kept.
+    LaunchedEffect(recent.map { it.videoId }) {
+        recent.filter { it.albumName.isNullOrBlank() && com.opentune.data.isYouTubeId(it.videoId) && albumAsked.add(it.videoId) }.forEach { song ->
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    com.opentune.data.innertube.InnertubeParser.parseWatchQueue(com.opentune.data.innertube.Innertube.next(song.videoId), allVersions = true)
+                        .firstOrNull { it.videoId == song.videoId }
+                }.getOrNull()
+            }
+            if (found?.albumId != null) Library.noteAlbum(song.copy(albumId = found.albumId, albumName = found.albumName ?: song.albumName))
+        }
+    }
+    val albums = remember(recent) { recentAlbums(recent) }
+    val since = remember { System.nanoTime() }
+    val openAlbum = rememberOpenAlbum()
+    ShelfSection("Recents", action = { PageIconButton(Glyph.Shuffle, "Shuffle recents") { Player.playAll(recent.shuffled(), 0) } }) {
+        ShelfScroller(ShelfKind.SQUARE) {
+            shelfItems(albums, ShelfKind.SQUARE, since, key = { it.videoId }) { _, song ->
+                val item = ShelfItem(song.albumName?.takeIf { it.isNotBlank() } ?: song.title, song.artist, song.thumbnailUrl, null, song.albumId)
+                SquareLockup(item, onOpen = { openAlbum(song) }, onPlay = rememberCardPlay(item))
+            }
+        }
+    }
+}
+
 /** Every playlist as cards in a grid, under the page's name: the same cards as the Library's Playlists tab. */
 @Composable
 private fun PlaylistsPage(liked: List<Song>, onShelf: (Shelf) -> Unit, onPlaylist: (String) -> Unit, onOpenAny: (Any) -> Unit) {
@@ -946,15 +1002,50 @@ private fun PlaylistsPage(liked: List<Song>, onShelf: (Shelf) -> Unit, onPlaylis
     val entries = rememberLibraryPlaylists()
     val cards = rememberPlaylistCards(liked, entries, onNew = { naming = true }, onShelf, onPlaylist, onOpenAny)
     val list = rememberLazyListState()
+    val local by Library.playlists.collectAsState()
+    val sort = PlaylistSort.by
+    var foldering by remember { mutableStateOf<String?>(null) }
+    val byKey = local.associateBy { "local:${it.id}" }
+    val folders = local.mapNotNull { it.folder }.distinct().sortedBy { it.lowercase() }
+    // New playlist and Liked songs stay first, then the account's after yours.
+    val mine = cards.filter { it.key in byKey }.sortedWith(Comparator { a, b -> comparePlaylists(byKey.getValue(a.key), byKey.getValue(b.key), sort) })
+    val loose = cards.take(2) + mine.filter { byKey.getValue(it.key).folder == null } + cards.drop(2).filter { it.key !in byKey }
+    // Right-click a playlist of yours to move it between folders.
+    val card: @Composable (LibCard) -> Unit = { c ->
+        val p = byKey[c.key]
+        if (p == null) PlaylistCard(c) else ContextMenuArea(items = {
+            folders.filter { it != p.folder }.map { f -> ContextMenuItem("Move to $f") { Library.movePlaylist(p.id, f) } } +
+                ContextMenuItem("New folder…") { foldering = p.id } +
+                listOfNotNull(p.folder?.let { ContextMenuItem("Remove from folder") { Library.movePlaylist(p.id, "") } })
+        }) { PlaylistCard(c) }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val gutter = Web.gutter(maxWidth)
         val columns = ((maxWidth - gutter * 2 + 17.dp) / (188.dp + 17.dp)).toInt().coerceAtLeast(2)
         CompositionLocalProvider(LocalGutter provides gutter, LocalPageWidth provides maxWidth) {
             LazyColumn(state = list, contentPadding = PaddingValues(top = LocalPageTop.current + 24.dp, bottom = LocalPageBottom.current)) {
                 item(key = "title") { Text("Playlists", style = PageType.pageTitle, color = PageInk.text, modifier = Modifier.padding(start = gutter, end = gutter, bottom = 20.dp)) }
-                cardGrid(cards, columns, key = { "pl:${it.key}" }) { c -> PlaylistCard(c) }
+                item(key = "sort") {
+                    Row(Modifier.padding(start = gutter, end = gutter, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sort by", style = PageType.meta, color = PageInk.grey)
+                        PlaylistSort.choices.forEach { (key, label) ->
+                            androidx.compose.material3.TextButton(onClick = { PlaylistSort.set(key) }) {
+                                Text(if (sort == key) "● $label" else label, color = if (sort == key) PageInk.text else PageInk.grey)
+                            }
+                        }
+                    }
+                }
+                folders.forEach { folder ->
+                    item(key = "folder:$folder") { Text("📁 $folder", style = PageType.pageTitle, color = PageInk.text, modifier = Modifier.padding(start = gutter, end = gutter, bottom = 12.dp)) }
+                    cardGrid(mine.filter { byKey.getValue(it.key).folder == folder }, columns, key = { "pl:${it.key}" }) { c -> card(c) }
+                }
+                if (folders.isNotEmpty()) item(key = "loose") { Text("Not in a folder", style = PageType.meta, color = PageInk.grey, modifier = Modifier.padding(start = gutter, end = gutter, bottom = 12.dp)) }
+                cardGrid(loose, columns, key = { "pl:${it.key}" }) { c -> card(c) }
             }
         }
+    }
+    foldering?.let { id ->
+        NameDialog("New folder", "", "Create", onDismiss = { foldering = null }) { name -> Library.movePlaylist(id, name); foldering = null }
     }
     if (naming) {
         NewPlaylistDialog(onDismiss = { naming = false }) { made ->

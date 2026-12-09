@@ -41,7 +41,7 @@ sealed interface ConnectMsg {
 
     /** A device that is here, every 30 seconds and when something about it changes. */
     @Serializable @SerialName("presence")
-    data class Presence(override val from: String, override val seq: Long, override val at: Long, val name: String, val form: String, val active: Boolean = false) : ConnectMsg
+    data class Presence(override val from: String, override val seq: Long, override val at: Long, val name: String, val form: String, val active: Boolean = false, val reply: Boolean = false) : ConnectMsg
 
     /** What the device playing is playing. [pos] is the position in ms at [at]; [queue] is what comes after [track]. */
     @Serializable @SerialName("state")
@@ -131,6 +131,18 @@ sealed interface ConnectMsg {
     /** The answer to a [Ping]: [h] is the answering device's clock. */
     @Serializable @SerialName("pong")
     data class Pong(override val from: String, override val seq: Long, override val at: Long, val to: String, val c: Long, val h: Long) : ConnectMsg
+
+    /** Library sync with device [to]: [have] says what the sender holds ([reply] asks for the same back); [part] is some of it. */
+    @Serializable @SerialName("library")
+    data class Library(
+        override val from: String,
+        override val seq: Long,
+        override val at: Long,
+        val to: String,
+        val reply: Boolean = false,
+        val have: SyncIndex? = null,
+        val part: SyncPart? = null,
+    ) : ConnectMsg
 
     companion object {
         const val MAX_QUEUE = 100

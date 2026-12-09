@@ -65,6 +65,7 @@ final class ParserTests: XCTestCase {
 
     func testAlbumRowsBorrowTheArtistFromTheHeader() throws {
         let album = InnertubeParser.parseCollection(try fixture("album-olak"))
+        XCTAssertFalse(album.songs.contains { ($0.thumbnailUrl ?? "").isEmpty })
         XCTAssertFalse(album.title.isEmpty)
         XCTAssertGreaterThan(album.songs.count, 5)
         XCTAssertFalse(album.songs.contains { $0.artist == "Unknown artist" }, album.songs.map(\.artist).joined(separator: ", "))
