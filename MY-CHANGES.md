@@ -3,6 +3,7 @@
 Changes on the `my-build` branch, on top of the original OpenTune.
 
 ## Mac and iPhone together
+- A music video plays the official song's audio, when YouTube Music has the same one
 - Playlists, folders and liked songs sync between devices, including removals
 - A "Playing on …" bar with **Play here**, which carries on from the same spot
 - Pair by typing an 8-digit code and clicking Allow on the Mac
@@ -19,6 +20,7 @@ Changes on the `my-build` branch, on top of the original OpenTune.
 - Fixed: progress bar jumping back, white flash when maximising, light title bar
 
 ## iPhone
+- Fixed: minutes of silence after some songs end
 - Connect (play on or from your other devices)
 - Download All for liked songs, with "OK to All" for failed downloads
 - Swipe down on the cover to close the player

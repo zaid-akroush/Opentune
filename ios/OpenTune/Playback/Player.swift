@@ -311,12 +311,20 @@ final class Player: ObservableObject {
         // A saved song plays from its file, with or without the network.
         if let offline = library.offline(song.videoId) {
             let item = AVPlayerItem(url: offline.url)
+            // A video's listed length isn't its official song's, so only a song's own is trusted.
+            if !song.isVideo, song.durationMs > 0 { Self.end(item, after: song.durationMs) }
             setLoudness(offline.loudnessDb)
             start(item, playing: play, at: at)
             return
         }
         triedSources = []
         resolve(song, playing: play, resumeAt: at)
+    }
+
+    /** AVPlayer reads some of YouTube's AAC as twice its length, and plays the extra as silence. */
+    private static func end(_ item: AVPlayerItem, after ms: Int64) {
+        // A second over, as YouTube gives whole seconds.
+        item.forwardPlaybackEndTime = CMTime(value: ms + 1000, timescale: 1000)
     }
 
     /**
@@ -328,7 +336,7 @@ final class Player: ObservableObject {
         loadTask = Task { [weak self] in
             do {
                 let tried = self?.triedSources ?? []
-                let stream = try await Innertube.shared.stream(song.videoId, skipping: tried)
+                let stream = try await Innertube.shared.stream(await PlaylistMatch.audioId(for: song), skipping: tried)
                 guard !Task.isCancelled, let self, self.current?.videoId == song.videoId else { return }
                 self.triedSources.insert(stream.source)
                 var options: [String: Any] = [:]
@@ -337,7 +345,10 @@ final class Player: ObservableObject {
                 let item = AVPlayerItem(asset: asset)
                 item.preferredForwardBufferDuration = 30
                 self.setLoudness(stream.loudnessDb)
-                if let ms = stream.durationMs, ms > 0 { self.duration = Double(ms) / 1000 }
+                if let ms = stream.durationMs, ms > 0 {
+                    self.duration = Double(ms) / 1000
+                    Self.end(item, after: ms)
+                }
                 self.start(item, playing: play, at: resumeAt)
             } catch {
                 guard !Task.isCancelled, let self, self.current?.videoId == song.videoId else { return }
@@ -446,7 +457,10 @@ final class Player: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     if item.status == .failed { self.streamFailed(item, item.error) }
-                    if item.status == .readyToPlay, item.duration.isNumeric { self.duration = item.duration.seconds }
+                    if item.status == .readyToPlay, item.duration.isNumeric {
+                        let end = item.forwardPlaybackEndTime
+                        self.duration = end.isNumeric ? min(item.duration.seconds, end.seconds) : item.duration.seconds
+                    }
                 }
             },
         ]
