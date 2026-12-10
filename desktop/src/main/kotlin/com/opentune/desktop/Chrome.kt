@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
@@ -184,10 +185,12 @@ private class ChromePillTrack {
     var drawn: Rect? = null
 }
 
+private val sidebarPrefs = java.util.prefs.Preferences.userRoot().node("com/opentune/desktop")
+
 /**
  * Down the left, full height, on a translucent panel (Windows' Mica where it's on, else the
  * cover-tinted backdrop through a frosted tint): NepTune's mark, the search field (what's typed
- * there drives the Search page), then Home, Explore, Library and Search; under "Your music",
+ * there drives the Search page), then Home, Explore and Library; under "Your music" (which folds away),
  * History, Liked songs, your playlists' page and Listen together; under "Playlists", every
  * playlist in a list that scrolls on its own. Settings is pinned at the foot beside the button
  * that folds the sidebar. Each row's glyph is in the accent, as a Mac's sidebar has them; the
@@ -229,10 +232,7 @@ internal fun Sidebar(
     val asked by Shortcuts.searchFocus.collectAsState()
     LaunchedEffect(asked) { if (asked > 0 && !folded) runCatching { field.requestFocus() } }
     val row = @Composable { icon: ImageVector, label: String, key: Any ->
-        ChromeNavRow(icon, label, key, selected == key, folded, names, track) {
-            onPick(key)
-            if (key == Tab.SEARCH && !folded) runCatching { field.requestFocus() }
-        }
+        ChromeNavRow(icon, label, key, selected == key, folded, names, track) { onPick(key) }
     }
     Box(Modifier.width(if (folded) SIDEBAR_FOLDED else SIDEBAR_WIDTH).fillMaxHeight()) {
         Box(
@@ -270,10 +270,22 @@ internal fun Sidebar(
                     row(Glyph.Home, "Home", Tab.HOME)
                     row(Glyph.Grid, "Explore", Tab.NEW)
                     row(Glyph.Library, "Library", Tab.LIBRARY)
-                    row(Glyph.Search, "Search", Tab.SEARCH)
                 }
-                ChromeGroupLabel("Your music", names, fold)
-                Column(Modifier.padding(horizontal = CHROME_SIDE_INSET).selectableGroup(), verticalArrangement = Arrangement.spacedBy(CHROME_ROW_GAP)) {
+                var musicHidden by remember { mutableStateOf(sidebarPrefs.getBoolean("yourMusicHidden", false)) }
+                Box(Modifier.fillMaxWidth()) {
+                    ChromeGroupLabel("Your music", names, fold)
+                    if (!folded) Box(Modifier.align(Alignment.BottomEnd).padding(end = CHROME_SIDE_INSET)) {
+                        HoverIcon(
+                            if (musicHidden) Glyph.ChevronRight else Glyph.ChevronDown, if (musicHidden) "Show Your music" else "Hide Your music",
+                            size = 28.dp, iconSize = 15.dp, shape = RoundedCornerShape(6.dp),
+                        ) {
+                            musicHidden = !musicHidden
+                            sidebarPrefs.putBoolean("yourMusicHidden", musicHidden)
+                        }
+                    }
+                }
+                // The rail has no heading to show them again from, so it keeps them.
+                if (folded || !musicHidden) Column(Modifier.padding(horizontal = CHROME_SIDE_INSET).selectableGroup(), verticalArrangement = Arrangement.spacedBy(CHROME_ROW_GAP)) {
                     row(Glyph.History, "History", Shelf.RECENT)
                     row(Glyph.Heart, "Liked songs", Shelf.LIKED)
                     row(if (playlists.isEmpty()) Glyph.Add else Glyph.PlayList, if (playlists.isEmpty()) "New playlist" else "Playlists", Shelf.PLAYLISTS)
@@ -1062,6 +1074,9 @@ private fun ChromeLcdLine(progress: Progress, modifier: Modifier, hover: Mutable
                 val r = CornerRadius(h / 2)
                 drawRoundRect(track, Offset(0f, y), Size(size.width, h), r)
                 drawRoundRect(played, Offset(0f, y), Size(size.width * shown.coerceIn(0f, 1f), h), r)
+                // A dot where the played part ends, growing in with the line under the pointer.
+                val dot = 5.dp.toPx() * thick
+                if (dot > 0f) drawCircle(played, dot, Offset((size.width * shown.coerceIn(0f, 1f)).coerceIn(dot, size.width - dot), y + h / 2))
             },
     )
 }
@@ -1397,14 +1412,23 @@ private fun LyricsPreview(song: Song, colour: Color, onMore: () -> Unit) {
             if (lyrics != null) CardChip("Show more", onMore)
         }
         Spacer(Modifier.height(10.dp))
-        when {
+        // One height whatever the words do, so the card and what's under it stay put.
+        Column(Modifier.fillMaxWidth().height(156.dp).clipToBounds()) { when {
             state is LyricsState.Loading -> repeat(3) { Placeholder(Modifier.padding(vertical = 4.dp).fillMaxWidth(0.8f - it * 0.15f).height(16.dp), RoundedCornerShape(6.dp)) }
             lyrics is Lyrics.Synced -> {
                 val at = lyrics.lines.activeIndex(position).coerceAtLeast(0)
-                val shown = lyrics.lines.drop(at).take(3)
-                AnimatedContent(at, transitionSpec = { fadeIn(tween(260, easing = Motion.Panel)) togetherWith fadeOut(tween(160)) }, label = "preview line") { _ ->
+                // The words move up as the next line comes; each side of the change keeps its own lines.
+                AnimatedContent(
+                    at, Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val way = if (targetState > initialState) 1 else -1
+                        (slideInVertically(tween(260, easing = Motion.Panel)) { way * it / 4 } + fadeIn(tween(260))) togetherWith
+                            (slideOutVertically(tween(260, easing = Motion.Panel)) { -way * it / 4 } + fadeOut(tween(140)))
+                    },
+                    label = "preview line",
+                ) { first ->
                     Column {
-                        shown.forEachIndexed { i, line ->
+                        lyrics.lines.drop(first).take(3).forEachIndexed { i, line ->
                             Text(
                                 lyricDisplayText(line).ifBlank { "♪" },
                                 style = Type.title3,
@@ -1417,7 +1441,7 @@ private fun LyricsPreview(song: Song, colour: Color, onMore: () -> Unit) {
             }
             lyrics is Lyrics.Plain -> Text(lyrics.text.lines().filter { it.isNotBlank() }.take(3).joinToString("\n"), style = Type.headline, color = Color.White, maxLines = 3)
             else -> Text("No lyrics for this one", style = Type.callout, color = Color.White.copy(alpha = 0.7f))
-        }
+        } }
     }
 }
 

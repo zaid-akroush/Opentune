@@ -13,6 +13,13 @@ Changes on the `my-build` branch, on top of the original OpenTune.
 - Album songs get the album's cover
 
 ## Mac
+- With the player at the bottom, it stays full width when the lyrics or queue column is open
+- The Songs / Artists / Albums switch sits in the middle
+- Play and skip start sooner: the audio is found ahead of time
+- The right-hand panel (such as lyrics) stays open after a restart
+- A dot marks your place on the progress line while the cursor is on it
+- No Search row in the sidebar (the field at the top does it), and "Your music" folds away
+- The lyrics card keeps one size, and the words slide up line by line
 - The player can sit at the bottom (right-click it, or Settings → Appearance)
 - Sidebar playlists have covers, folders and sorting
 - Recents shows albums instead of single songs

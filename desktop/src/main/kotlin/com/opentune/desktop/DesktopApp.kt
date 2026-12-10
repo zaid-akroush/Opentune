@@ -167,7 +167,10 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
     var query by remember { mutableStateOf(startSearch.orEmpty()) }
     var searches by remember { mutableStateOf(if (startSearched) 1 else 0) }
     var playerOpen by remember { mutableStateOf(false) }
-    var panel by remember { mutableStateOf(startPanel) }
+    // The column on the right opens as it was left (a [startPanel] is for pictures, and isn't kept).
+    val panelPrefs = remember { java.util.prefs.Preferences.userRoot().node("com/opentune/desktop") }
+    var panel by remember { mutableStateOf(startPanel ?: SidePanel.entries.firstOrNull { it.name == panelPrefs.get("sidePanel", "") }) }
+    LaunchedEffect(panel) { if (startPanel == null) panelPrefs.put("sidePanel", panel?.name.orEmpty()) }
     // The sidebar folded or opened by hand; until then it follows the window's width.
     var foldPick by remember { mutableStateOf<Boolean?>(null) }
     val queue by Player.queue.collectAsState()
@@ -304,6 +307,21 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                 // Behind the whole window, so the see-through sidebar and side column take its colour
                 // as well as the page; a source for the top bar's blur under the page's own.
                 Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f)) { WindowBackdrop(song?.thumbnailUrl, clear) }
+                val playerBar = @Composable { modifier: Modifier ->
+                    TopBar(
+                        song, canGoBack = stack.canGoBack, onBack = back,
+                        panel = panel.takeIf { panelShown },
+                        onPanel = { p -> panel = if (panel == p && panelShown) null else p },
+                        onOpenPlayer = { playerOpen = true },
+                        modifier = modifier,
+                        panelRoom = roomForPanel,
+                        onQueuePage = { go(Page(Tab.QUEUE)) },
+                        onAccount = { accountOpen = !accountOpen },
+                        accountOpen = accountOpen,
+                        canGoForward = stack.canGoForward,
+                        onForward = forward,
+                    )
+                }
                 Row(Modifier.fillMaxSize()) {
                     Sidebar(
                         sideSelected, folded = folded, fold = fold, haze = haze.takeIf { !ui.reduceBlur }, onFold = { foldPick = !folded },
@@ -352,19 +370,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                                     fieldInSidebar = !folded,
                                 )
                             }
-                            TopBar(
-                                song, canGoBack = stack.canGoBack, onBack = back,
-                                panel = panel.takeIf { panelShown },
-                                onPanel = { p -> panel = if (panel == p && panelShown) null else p },
-                                onOpenPlayer = { playerOpen = true },
-                                modifier = Modifier.align(if (ui.playerAtBottom) Alignment.BottomCenter else Alignment.TopCenter),
-                                panelRoom = roomForPanel,
-                                onQueuePage = { go(Page(Tab.QUEUE)) },
-                                onAccount = { accountOpen = !accountOpen },
-                                accountOpen = accountOpen,
-                                canGoForward = stack.canGoForward,
-                                onForward = forward,
-                            )
+                            if (!ui.playerAtBottom) playerBar(Modifier.align(Alignment.TopCenter))
                             // Songs picked on the page: what can be done with them, over its foot.
                             PageSelectionBar(page, Modifier.align(Alignment.BottomCenter).padding(bottom = if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))
                         }
@@ -375,6 +381,8 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     // isn't laid out again on every frame of the slide.
                     AnimatedVisibility(
                         visible = panelShown,
+                        // The player at the foot runs under the column, so the column stops above it.
+                        modifier = Modifier.padding(bottom = if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp),
                         enter = if (ui.reduceAnimation) fadeIn(tween(140)) else slideInHorizontally(tween(Timing.PANEL, easing = Timing.EaseOut)) { it } + fadeIn(tween(Timing.CONTROL)),
                         exit = if (ui.reduceAnimation) fadeOut(tween(120)) else slideOutHorizontally(tween(220, easing = Motion.Exit)) { it } + fadeOut(tween(220, easing = Motion.Exit)),
                     ) {
@@ -384,6 +392,11 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                         )
                     }
                 }
+
+                // At the foot the player keeps the window's width beside the sidebar, whatever column is open.
+                if (ui.playerAtBottom) playerBar(
+                    Modifier.align(Alignment.BottomCenter).padding(start = androidx.compose.ui.unit.lerp(SIDEBAR_WIDTH, SIDEBAR_FOLDED, fold)),
+                )
 
                 // The account menu, under the picture at the top bar's right end.
                 ChromeAccountMenu(

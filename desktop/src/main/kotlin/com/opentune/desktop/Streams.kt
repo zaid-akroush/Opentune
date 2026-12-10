@@ -42,6 +42,8 @@ object Streams {
         if (!fresh) found[key(videoId, kind)]?.let { (at, s) -> if (System.currentTimeMillis() - at < KEEP_MS) return s }
         val id = SongVersion.idFor(videoId)
         return gate.withLock {
+            // Found by whoever held the lock (a look ahead): not looked for twice.
+            if (!fresh) found[key(videoId, kind)]?.let { (at, s) -> if (System.currentTimeMillis() - at < KEEP_MS) return@withLock s }
             withContext(Dispatchers.IO) {
                 init
                 val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
