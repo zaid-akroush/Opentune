@@ -3,7 +3,7 @@ import { socialLinks } from '@/config/protocol';
 import { Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { lazyRecovering } from '@/lib/staleBuild';
 import { MdOutlineExtension } from 'react-icons/md';
-import { SiApplemusic, SiDiscord, SiGithub, SiLastdotfm, SiSpotify, SiYoutubemusic } from 'react-icons/si';
+import { SiApplemusic, SiDiscord, SiGithub, SiLastdotfm, SiSpotify, SiTelegram, SiYoutubemusic } from 'react-icons/si';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -13,6 +13,8 @@ import { DesktopCard } from '@/desktop/DesktopCard';
 import { isDesktop } from '@/desktop/desktop';
 import { useLastFm } from '@/desktop/lastfm';
 import { LastFmDetails, lastFmFooter, LastFmIntegration } from '@/desktop/LastFmSettings';
+import { telegramText, useHasTelegram, useTelegram } from '@/desktop/telegram';
+import { DesktopUpdateSection } from '@/desktop/UpdateSettings';
 import { useRemoteConfig } from '@/config/remote';
 import { useAddons } from '@/addons/client';
 import { useDiscord } from '@/extension/useDiscord';
@@ -56,6 +58,14 @@ function Glyph({ Icon, color, ink }: { Icon: ComponentType<{ size?: number }>; c
       <Icon size={15} />
     </span>
   );
+}
+
+/** Telegram, in the desktop app with TDLib for this system: music from the listener's own chats. */
+function TelegramRow() {
+  const has = useHasTelegram();
+  const info = useTelegram();
+  if (!has) return null;
+  return <LinkRow to="/settings/telegram" icon={<Glyph Icon={SiTelegram} color="#2aabee" />} title="Telegram" value={telegramText(info)} />;
 }
 
 /** A row that opens a page of its own. */
@@ -334,6 +344,7 @@ export default function SettingsPage() {
               </div>
               {/* The desktop app has no extension. */}
               <LinkRow to="/settings/discord" icon={<Glyph Icon={SiDiscord} color="#5865f2" />} title="Discord" value={discordText} />
+              {isDesktop && <TelegramRow />}
               {!isDesktop && (
                 <LinkRow
                   to="/extension"
@@ -395,7 +406,8 @@ export default function SettingsPage() {
           </Section>
 
           <Section id="about" title="About">
-            <section className={settingsUi.group}>
+            {isDesktop && <DesktopUpdateSection />}
+            <section className={`${settingsUi.group}${isDesktop ? ' mt-5' : ''}`}>
               <ExternalRow href={config.androidAppUrl} icon={<Glyph Icon={Smartphone} color="#2fa84f" />} title="NepTune for Android" value="Download" />
               <ExternalRow href={links.tv} icon={<Glyph Icon={Tv} color="#3478f6" />} title="NepTune on TV" />
               <ExternalRow href="https://justshivv.github.io/Opentune/addons/" icon={<Glyph Icon={Wrench} color="#e5483a" />} title="Build an add-on" />

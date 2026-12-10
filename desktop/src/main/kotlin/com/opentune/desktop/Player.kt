@@ -198,7 +198,7 @@ object Player {
      * [songs] as the queue, from [start]. [source] names the playlist or album they're played from,
      * so the playlists played most can lift their artists (see reco.PlaylistListens).
      */
-    fun playAll(songs: List<Song>, start: Int, atMs: Long = 0, source: String? = null) {
+    fun playAll(songs: List<Song>, start: Int, atMs: Long = 0, source: String? = null, paused: Boolean = false) {
         if (songs.isEmpty()) return
         source?.takeIf { it.isNotBlank() }?.let(PlaylistSort::used)
         val list = if (source.isNullOrBlank()) songs else songs.map { if (it.queueSource == null) it.copy(queueSource = source) else it }
@@ -208,7 +208,7 @@ object Player {
             _shuffled.value = false
             _queue.value = list
         }
-        open(start.coerceIn(list.indices), atMs)
+        open(start.coerceIn(list.indices), atMs, paused)
     }
 
     /** Whether the listener wants sound (playing, or about to once it loads). */
@@ -556,19 +556,20 @@ object Player {
     fun positionMs(): Long = synchronized(gate) { engine }?.positionMs() ?: resumeAt
     fun durationMs(): Long = synchronized(gate) { engine }?.durationMs() ?: resumeLength
 
-    private fun open(i: Int, atMs: Long = 0) {
+    /** Opens song [i] from [atMs]; [paused] loads it without sound (a paused handover), so no engine is needed yet to pause. */
+    private fun open(i: Int, atMs: Long = 0, paused: Boolean = false) {
         val song = _queue.value.getOrNull(i) ?: return
         resumeAt = 0
         resumeLength = 0
         // The song after this one, already decoding: it takes over at once.
-        val ready = synchronized(gate) { prepared?.takeIf { it.song.videoId == song.videoId && atMs == 0L && it.failed == null } }
+        val ready = synchronized(gate) { prepared?.takeIf { it.song.videoId == song.videoId && atMs == 0L && !paused && it.failed == null } }
         if (ready != null) return adopt(ready, i, fresh = true)
         _index.value = i
         _error.value = null
         _loading.value = true
         _quality.value = null
-        wanted = true
-        _wanted.value = true
+        wanted = !paused
+        _wanted.value = wanted
         _playing.value = false
         val playedAt = Library.played(song)
         Recommender.played()
