@@ -154,12 +154,12 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit, onS
             info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 3
         }
     }
-    LaunchedEffect(nearEnd, next, shelves, extrasDone, general) { if (nearEnd && general) more() }
 
     // With songs liked, Home recommends from their artists in place of YouTube Music's general rows.
     val artists = remember(liked) { LikedPicks.artists(liked) }
     val picks by produceState<List<Pair<String, List<Song>>>?>(null, artists) { value = LikedPicks.rows(artists, liked) }
     val general = artists.isEmpty() || picks?.isEmpty() == true
+    LaunchedEffect(nearEnd, next, shelves, extrasDone, general) { if (nearEnd && general) more() }
     val speedDial = remember(history) { SpeedDial.fromHistory(history, limit = 27) }
     val mixes = remember(history) { DailyMixes.build(history) }
     val loaded = shelves

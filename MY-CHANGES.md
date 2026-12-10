@@ -23,6 +23,7 @@ Changes on the `my-build` branch, on top of the original OpenTune.
 
 ## iPhone
 - Fixed: progress bar jumping back after a seek
+- Fixed: the cover now shrinks into the corner when opening lyrics or the queue
 - Fixed: minutes of silence after some songs end
 - Connect (play on or from your other devices)
 - Download All for liked songs, with "OK to All" for failed downloads
