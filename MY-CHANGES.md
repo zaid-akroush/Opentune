@@ -2,11 +2,11 @@
 
 Changes on the `my-build` branch, on top of the original OpenTune.
 
-## Mac and iPhone together
+## Between your devices (iPhone, Mac and Windows)
 - Home starts with tiles of what you opened lately: Liked Songs, playlists, albums and songs
 - Home recommends more from the artists in your Liked Songs, features included
 - A music video plays the official song's audio, when YouTube Music has the same one
-- Playlists, folders and liked songs sync between devices, including removals
+- Playlists, folders and liked songs sync between devices, including removals (iPhone, and NepTune Classic built from this branch on Mac or Windows)
 - A "Playing on …" bar with **Play here**, which carries on from the same spot
 - Pair by typing an 8-digit code and clicking Allow on the Mac
 - Playlist folders, and sorting by name, date added, date modified or recently used
