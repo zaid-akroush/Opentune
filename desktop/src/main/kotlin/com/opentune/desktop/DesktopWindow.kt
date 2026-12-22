@@ -35,8 +35,7 @@ import javax.swing.JFrame
  * The window's frame. On a Mac the title bar goes clear and the app runs
  * under it, as Music and other Mac apps do, with the system's own close,
  * minimise and zoom buttons over the sidebar. On Windows the app draws its
- * own (see [WindowsFrame]): the same three coloured buttons at the head of
- * the sidebar. Linux keeps its window manager's title bar.
+ * own (see [WindowsFrame]): minimise, maximise and close at the top-right. Linux keeps its window manager's title bar.
  */
 object DesktopWindow {
     val isMac = System.getProperty("os.name").orEmpty().lowercase().startsWith("mac")
@@ -46,6 +45,9 @@ object DesktopWindow {
 
     /** Whether the app draws the window's buttons and drag areas itself. */
     val drawsFrame: Boolean get() = WindowsFrame.drawn
+
+    /** The title strip above the page where the app draws its own window buttons. */
+    val captionStrip get() = if (drawsFrame) 32.dp else 0.dp
 
     /** The window, and what closing it does; set when it's made. */
     internal var window: JFrame? = null
@@ -120,57 +122,54 @@ internal fun Modifier.windowDrag(): Modifier = if (!DesktopWindow.drawsFrame) th
 }
 
 /**
- * Close, minimise and zoom: three coloured dots that show what they do under
- * the pointer, as on a Mac and as BitChord's desktop app has them on Windows.
+ * Minimise, maximise and close, Windows-style: plain glyphs in 46×32 cells at the
+ * window's top-right corner, close turning red under the pointer.
  */
 @Composable
 internal fun WindowButtons(modifier: Modifier = Modifier) {
     if (!DesktopWindow.drawsFrame) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-        CaptionDot("Close", CLOSE, DesktopWindow.close) { ink ->
-            val r = GLYPH.toPx()
-            line(ink, -r, -r, r, r)
-            line(ink, r, -r, -r, r)
-        }
-        CaptionDot("Minimise", MINIMISE, DesktopWindow::minimize) { ink ->
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        CaptionButton("Minimise", HOVER, DesktopWindow::minimize) { ink ->
             val r = GLYPH.toPx()
             line(ink, -r, 0f, r, 0f)
         }
-        CaptionDot("Zoom", ZOOM, DesktopWindow::toggleMaximize) { ink ->
-            // Two small arrows pointing apart, from opposite corners.
+        CaptionButton("Maximise", HOVER, DesktopWindow::toggleMaximize) { ink ->
             val r = GLYPH.toPx()
-            val t = r * 0.9f
-            line(ink, -r, r, -r, r - t); line(ink, -r, r, -r + t, r)
-            line(ink, r, -r, r, -r + t); line(ink, r, -r, r - t, -r)
+            line(ink, -r, -r, r, -r); line(ink, r, -r, r, r)
+            line(ink, r, r, -r, r); line(ink, -r, r, -r, -r)
+        }
+        CaptionButton("Close", CLOSE_HOVER, DesktopWindow.close, hoverInk = Color.White) { ink ->
+            val r = GLYPH.toPx()
+            line(ink, -r, -r, r, r)
+            line(ink, r, -r, -r, r)
         }
     }
 }
 
 @Composable
-private fun CaptionDot(label: String, fill: Color, onClick: () -> Unit, glyph: DrawScope.(Color) -> Unit) {
+private fun CaptionButton(label: String, hoverFill: Color, onClick: () -> Unit, hoverInk: Color? = null, glyph: DrawScope.(Color) -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    val ink = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
     Box(
-        Modifier.size(CAPTION_TARGET).hoverable(hover)
+        Modifier.size(CAPTION_W, CAPTION_H).hoverable(hover)
             // Window furniture: the arrow, not the hand.
             .pointerHoverIcon(PointerIcon.Default)
             .clickable(interactionSource = hover, indication = null, onClick = onClick)
             .semantics { contentDescription = label }
             .drawBehind {
-                drawCircle(fill, DOT_RADIUS.toPx())
-                if (hovered) glyph(GLYPH_INK)
+                if (hovered) drawRect(hoverFill)
+                glyph(if (hovered && hoverInk != null) hoverInk else ink)
             },
     )
 }
 
 private fun DrawScope.line(ink: Color, x0: Float, y0: Float, x1: Float, y1: Float) =
-    drawLine(ink, Offset(center.x + x0, center.y + y0), Offset(center.x + x1, center.y + y1), STROKE.toPx(), StrokeCap.Round)
+    drawLine(ink, Offset(center.x + x0, center.y + y0), Offset(center.x + x1, center.y + y1), STROKE.toPx(), StrokeCap.Square)
 
-private val CAPTION_TARGET = 20.dp
-private val DOT_RADIUS = 6.dp
-private val GLYPH = 2.5.dp
+private val CAPTION_W = 46.dp
+private val CAPTION_H = 32.dp
+private val GLYPH = 5.dp
 private val STROKE = 1.dp
-private val CLOSE = Color(0xFFFF5F57)
-private val MINIMISE = Color(0xFFFEBC2E)
-private val ZOOM = Color(0xFF28C840)
-private val GLYPH_INK = Color(0x99000000)
+private val HOVER = Color(0x22808080)
+private val CLOSE_HOVER = Color(0xFFC42B1C)

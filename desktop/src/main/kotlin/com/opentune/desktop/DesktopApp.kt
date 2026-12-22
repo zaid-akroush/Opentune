@@ -338,7 +338,8 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                         }
                     }
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                        // Below the strip the window buttons sit in, where the app draws its own title bar.
+                        Modifier.weight(1f).fillMaxHeight().padding(top = DesktopWindow.captionStrip).graphicsLayer {
                             // Where the sidebar is drawn this frame against the room it now takes.
                             val drawn = androidx.compose.ui.unit.lerp(SIDEBAR_WIDTH, SIDEBAR_FOLDED, fold)
                             translationX = (drawn - if (folded) SIDEBAR_FOLDED else SIDEBAR_WIDTH).toPx()
@@ -382,7 +383,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     AnimatedVisibility(
                         visible = panelShown,
                         // The player at the foot runs under the column, so the column stops above it.
-                        modifier = Modifier.padding(bottom = if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp),
+                        modifier = Modifier.padding(top = DesktopWindow.captionStrip, bottom = if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp),
                         enter = if (ui.reduceAnimation) fadeIn(tween(140)) else slideInHorizontally(tween(Timing.PANEL, easing = Timing.EaseOut)) { it } + fadeIn(tween(Timing.CONTROL)),
                         exit = if (ui.reduceAnimation) fadeOut(tween(120)) else slideOutHorizontally(tween(220, easing = Motion.Exit)) { it } + fadeOut(tween(220, easing = Motion.Exit)),
                     ) {
@@ -415,6 +416,10 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                         )
                     }
                 }
+
+                // Minimise, maximise and close, over everything at the window's top-right, as Windows has them.
+                if (DesktopWindow.drawsFrame) Box(Modifier.fillMaxWidth().height(DesktopWindow.captionStrip).padding(start = SIDEBAR_WIDTH).windowDrag())
+                WindowButtons(Modifier.align(Alignment.TopEnd))
 
                 RemotePill(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp + if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))
                 NoticePill(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp + if (ui.playerAtBottom) TOP_BAR_HEIGHT else 0.dp))

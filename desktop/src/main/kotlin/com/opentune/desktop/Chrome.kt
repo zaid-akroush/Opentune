@@ -248,13 +248,10 @@ internal fun Sidebar(
         ) {
             ChromePill(track, selected, ui.reduceAnimation)
             Column(Modifier.fillMaxSize().padding(top = DesktopWindow.topInset)) {
-                // Where the app draws the window's title bar, the sidebar's head is it: the window's
-                // buttons, and room to take hold of the window by.
+                // Where the app draws the window's title bar, the sidebar's head is room to take hold
+                // of the window by; its buttons sit at the window's top-right (DesktopApp).
                 if (DesktopWindow.drawsFrame) {
-                    Box(Modifier.fillMaxWidth().height(CAPTION_HEIGHT)) {
-                        Box(Modifier.matchParentSize().windowDrag())
-                        WindowButtons(Modifier.align(if (folded) Alignment.Center else Alignment.CenterStart).padding(start = if (folded) 0.dp else 16.dp))
-                    }
+                    Box(Modifier.fillMaxWidth().height(CAPTION_HEIGHT).windowDrag())
                 } else {
                     Box(Modifier.fillMaxWidth().height(12.dp).windowDrag())
                 }
