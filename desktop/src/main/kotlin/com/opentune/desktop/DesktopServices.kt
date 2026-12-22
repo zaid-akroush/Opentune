@@ -48,8 +48,9 @@ internal object Logging {
  * the listener asks (UpdateInstaller).
  */
 internal object Updates {
-    const val LATEST_API = "https://api.github.com/repos/justshivv/Opentune/releases/latest"
-    const val LATEST_PAGE = "https://github.com/justshivv/Opentune/releases/latest"
+    // My fork's releases, not the original project's: its builds would replace this one and its sync.
+    const val LATEST_API = "https://api.github.com/repos/zaid-akroush/Opentune/releases/latest"
+    const val LATEST_PAGE = "https://github.com/zaid-akroush/Opentune/releases/latest"
     private const val EVERY_MS = 6L * 60 * 60 * 1000
     private val TAG = Regex("""/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$""")
 
@@ -115,7 +116,7 @@ internal object Updates {
 
     fun checkNow() { scope.launch { check() } }
 
-    private fun pageFor(tag: String) = "https://github.com/justshivv/Opentune/releases/tag/$tag"
+    private fun pageFor(tag: String) = "https://github.com/zaid-akroush/Opentune/releases/tag/$tag"
 
     private suspend fun check() = withContext(Dispatchers.IO) {
         if (_checking.value) return@withContext

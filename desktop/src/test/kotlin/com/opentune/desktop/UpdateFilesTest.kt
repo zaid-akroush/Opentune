@@ -34,7 +34,7 @@ class UpdateFilesTest {
     fun aReleaseIsReadFromGitHubsApi() {
         val json = JSONObject(
             """
-            {"tag_name": "v1.2.0", "html_url": "https://github.com/justshivv/Opentune/releases/tag/v1.2.0",
+            {"tag_name": "v1.2.0", "html_url": "https://github.com/zaid-akroush/Opentune/releases/tag/v1.2.0",
              "body": "## What's new\n\n- **Faster** start-up\n- More",
              "assets": [
                {"name": "NepTune-Classic-v1.2.0-windows-x64-setup.exe", "browser_download_url": "https://github.com/x/setup.exe", "size": 123},
@@ -69,7 +69,7 @@ class UpdateFilesTest {
         val all = UpdateFiles.expectedAssets(tag)
         val pick = UpdateFiles.pick(tag, all, debian)!!
         assertEquals("NepTune-Classic-v1.2.0-linux-amd64.deb", pick.file.name)
-        assertEquals("https://github.com/justshivv/Opentune/releases/download/v1.2.0/NepTune-Classic-v1.2.0-linux-amd64.deb", pick.file.url)
+        assertEquals("https://github.com/zaid-akroush/Opentune/releases/download/v1.2.0/NepTune-Classic-v1.2.0-linux-amd64.deb", pick.file.url)
         assertEquals("NepTune-Classic-v1.2.0-desktop-SHA256SUMS.txt", pick.sums?.name)
         assertEquals("NepTune-Classic-v1.2.0-desktop-SHA256SUMS.txt.sig", pick.sig?.name)
 
