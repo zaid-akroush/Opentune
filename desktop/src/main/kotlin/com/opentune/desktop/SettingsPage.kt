@@ -861,7 +861,7 @@ private fun ConnectRows() {
         Column(Modifier.fillMaxWidth().padding(start = ICON_INSET, end = TEXT_INSET, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(p.code.chunked(4).joinToString(" "), style = Type.title1, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                p.asking?.let { "\"$it\" wants to join. Allow it?" } ?: "On your iPhone, open Devices and type this code. It works for two minutes.",
+                p.asking?.let { "\"$it\" wants to join. Allow it?" } ?: "On your iPhone, open Devices and type this code; on another computer, type it here in Settings. It works for two minutes.",
                 style = Type.subhead, color = Ink.secondary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -871,7 +871,24 @@ private fun ConnectRows() {
         }
     }
     if (pairing == null) Row(Modifier.fillMaxWidth().padding(start = ICON_INSET, end = TEXT_INSET, bottom = 8.dp)) {
-        androidx.compose.material3.Button(onClick = DesktopConnect::startPairing) { Text("Pair a phone with a code") }
+        androidx.compose.material3.Button(onClick = DesktopConnect::startPairing) { Text("Pair a device with a code") }
+    }
+    // Shown while alone in a group too: showing a code makes one, and this computer may be the one to join.
+    if (pairing == null && view?.devices.isNullOrEmpty()) {
+        val joining by DesktopConnect.joining.collectAsState()
+        var code by remember { mutableStateOf("") }
+        var problem by remember { mutableStateOf<String?>(null) }
+        FieldRow(
+            "Code from another computer", code, { code = it.take(9); problem = null }, placeholder = "8 digits",
+            detail = if (joining) "Click Allow on the other computer…" else "On the other computer, choose Pair a device with a code. This one then shares its likes and playlists.",
+            problem = problem, inset = ICON_INSET,
+        )
+        Row(Modifier.fillMaxWidth().padding(start = ICON_INSET, end = TEXT_INSET, bottom = 8.dp)) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { PairCode.parse(code)?.let { c -> problem = null; DesktopConnect.joinCode(c) { problem = "No answer. Check the code and click Allow on the other computer." } } },
+                enabled = !joining && PairCode.parse(code) != null,
+            ) { Text(if (joining) "Waiting…" else "Join") }
+        }
     }
 
     if (group == null) {

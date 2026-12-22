@@ -228,6 +228,24 @@ internal object DesktopConnect {
         pairJob?.cancel(); pairJob = null
     }
 
+    private val _joining = MutableStateFlow(false)
+    /** Whether a typed code is waiting for the other computer's Allow. */
+    val joining: StateFlow<Boolean> = _joining.asStateFlow()
+
+    /** Joins the group of the computer showing [code]; [failed] when nobody answered in a minute. */
+    fun joinCode(code: PairCode, failed: () -> Unit) {
+        mainScope.launch {
+            if (_joining.value) return@launch
+            _joining.value = true
+            try {
+                val secret = code.join(myName)
+                if (secret == null || !joinLink(secret)) failed()
+            } finally {
+                _joining.value = false
+            }
+        }
+    }
+
     /** Joins a group from a manually pasted `opentune://connect/#…` link, web link, or raw 43-char secret. */
     fun joinLink(text: String): Boolean {
         val parsed = ConnectGroup.parse(text) ?: return false

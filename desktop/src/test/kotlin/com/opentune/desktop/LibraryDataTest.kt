@@ -118,6 +118,20 @@ class LibraryDataTest {
         assertEquals(null, code.reply(PairCode.Request("x", "not a key"), "s"))
     }
 
+    @Test fun aComputerJoinsWithTheCodeAnotherShows() {
+        val code = PairCode.parse("1234 5678")!!
+        val joiner = code.Joiner()
+        val request = code.request(joiner.request("Laptop"))!!
+        assertEquals("Laptop", request.name)
+        val reply = code.reply(request, "the-group-secret")!!
+        assertEquals("the-group-secret", joiner.secret(reply))
+        // Its own request echoed by a relay, or an answer to another device, is nothing.
+        assertEquals(null, joiner.secret(joiner.request("Laptop")))
+        assertEquals(null, code.Joiner().secret(reply))
+        assertEquals(null, PairCode.parse("1234567"))
+        assertEquals(null, PairCode.parse("1234567a"))
+    }
+
     @Test fun recentsFoldASongIntoTheAlbumItsPictureBelongsTo() {
         val named = song("one").copy(albumName = "Birds", thumbnailUrl = "cover", artist = "Travis Scott")
         val unnamed = song("two").copy(albumName = null, thumbnailUrl = "cover", artist = "Travis Scott")
