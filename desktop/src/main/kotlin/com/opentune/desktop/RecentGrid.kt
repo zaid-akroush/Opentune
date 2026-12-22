@@ -63,7 +63,7 @@ internal object Recents {
     }
 }
 
-/** The tiles at the top of Home: recent things first, then Liked songs and playlists to fill the eight. */
+/** The tiles at the top of Home: recent things first, then Liked songs and playlists to fill two rows. */
 @Composable
 internal fun RecentGrid(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit, onShelf: (Shelf) -> Unit) {
     val playlists by Library.playlists.collectAsState()
@@ -72,12 +72,12 @@ internal fun RecentGrid(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit, o
     val shown = (Recents.all + filler).distinctBy { it.kind to it.id }
         // A deleted playlist drops out.
         .filter { e -> e.kind != Recents.Kind.PLAYLIST || playlists.any { it.id == e.id } }
-        .take(8)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = LocalGutter.current)) {
         // As many tiles as fit at 250dp or wider, so a short name doesn't sit in a wide empty tile.
         val columns = (maxWidth / 250.dp).toInt().coerceIn(2, 4)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            shown.chunked(columns).forEach { row ->
+            // Two full rows: 4, 6 or 8 tiles, never a gap at the end.
+            shown.take(columns * 2).chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { e ->
                         val playlist = playlists.firstOrNull { e.kind == Recents.Kind.PLAYLIST && it.id == e.id }
