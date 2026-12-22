@@ -1,4 +1,4 @@
-# The iOS app: the core package's tests on Linux, then an unsigned build on
+# The iOS app: the core package's tests on macOS (Connect needs CryptoKit), then an unsigned build on
 # macOS packed as an .ipa for sideloading (AltStore, SideStore, Sideloadly
 # re-sign it with the installer's own Apple ID). Builds from main replace the
 # .ipa on the "ios" pre-release, so it keeps one download address; the
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   core:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
