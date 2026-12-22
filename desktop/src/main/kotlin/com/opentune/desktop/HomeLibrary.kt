@@ -171,7 +171,7 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit, onS
     val banners = runtime.banners.filter { "web" in it.platforms && it.id !in closedBanners }
     val featured = runtime.playlists.takeIf { com.opentune.data.config.HomeDismissals.showsPlaylists(it.map { p -> p.id }, closedPlaylists) }.orEmpty()
     ScrollPage(
-        greeting(), state = list, webGutter = true, spacing = 44.dp,
+        greeting(), state = list, webGutter = true, spacing = 32.dp,
         trailing = { RefreshButton(spinning = loaded == null && !failed, onClick = ::refresh) },
     ) {
         item(key = "shortcuts") { RecentGrid(onOpen, onOpenAny, onShelf) }

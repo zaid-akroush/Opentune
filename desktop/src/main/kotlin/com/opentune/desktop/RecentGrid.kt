@@ -74,7 +74,8 @@ internal fun RecentGrid(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit, o
         .filter { e -> e.kind != Recents.Kind.PLAYLIST || playlists.any { it.id == e.id } }
         .take(8)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = LocalGutter.current)) {
-        val columns = if (maxWidth >= 820.dp) 4 else 2
+        // As many tiles as fit at 250dp or wider, so a short name doesn't sit in a wide empty tile.
+        val columns = (maxWidth / 250.dp).toInt().coerceIn(2, 4)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             shown.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
