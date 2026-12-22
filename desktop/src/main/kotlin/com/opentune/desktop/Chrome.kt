@@ -125,7 +125,6 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
-import com.opentune.data.account.AccountStore
 import com.opentune.data.innertube.Innertube
 import com.opentune.data.innertube.InnertubeParser
 import com.opentune.data.lyrics.Lyrics
@@ -709,8 +708,6 @@ internal fun TopBar(
                 ChromeBarIcon(Glyph.List, "Up next", lit = panel == SidePanel.QUEUE) {
                     if (panelRoom && has) onPanel(SidePanel.QUEUE) else onQueuePage()
                 }
-                Spacer(Modifier.width(6.dp))
-                ChromeAvatar(accountOpen, onAccount)
             }
         }
         } }
@@ -889,24 +886,6 @@ private fun ChromeOutputButton() {
             }
         }
     }
-}
-
-/** Your account's picture at the bar's right end, 32dp and round; it opens the account menu. */
-@Composable
-private fun ChromeAvatar(open: Boolean, onClick: () -> Unit) {
-    val account by AccountStore.account.collectAsState()
-    val signedIn by AccountStore.signedIn.collectAsState()
-    val hover = remember { MutableInteractionSource() }
-    val hovered by hover.collectIsHoveredAsState()
-    val ring by animateColorAsState(MaterialTheme.colorScheme.onSurface.copy(alpha = if (open) 0.7f else if (hovered) 0.35f else 0f), tween(150), label = "avatar ring")
-    Box(
-        Modifier.size(32.dp)
-            .onGloballyPositioned { ChromeAnchor.avatar = Rect(it.positionInWindow(), it.size.toSize()) }
-            .pressGive(hover).clip(CircleShape).border(1.5.dp, ring, CircleShape).hoverable(hover)
-            .clickable(interactionSource = hover, indication = FocusRing(CircleShape), role = Role.Button, onClickLabel = "Open the account menu", onClick = onClick)
-            .semantics { contentDescription = if (signedIn) "Account, ${account?.name.orEmpty()}" else "Account" },
-        contentAlignment = Alignment.Center,
-    ) { ChromeAccountPicture(account?.thumbnailUrl, account?.name, 28.dp) }
 }
 
 /** An account's picture, round; its initial on the key colour when it has none, or a person without an account. */
