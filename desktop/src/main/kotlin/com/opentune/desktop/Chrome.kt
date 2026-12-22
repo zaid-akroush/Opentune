@@ -612,7 +612,7 @@ private fun ChromeSearchField(
  * cover inset at the left, the names centred, a thin line along its foot that thickens under the
  * pointer and seeks; click it for the full player); then the speaker and a slim volume slider,
  * where the sound goes, the lyrics, Up next and your account's picture, which opens the account
- * menu. As the bar narrows, the slider goes first, then shuffle, repeat and forward, then the
+ * menu. As the bar narrows, shuffle, repeat and forward go first, then the slider, then the
  * output button, so the song keeps its room. Every bare icon names itself in a tooltip.
  */
 @Composable
@@ -663,8 +663,8 @@ internal fun TopBar(
                 layout(constraints.maxWidth, constraints.maxHeight) { glass.place(-over, -over) }
             }.glass(RectangleShape, frost),
         )
-        val slider = barWidth >= 1120.dp
-        val full = barWidth >= 860.dp
+        val slider = barWidth >= 780.dp
+        val full = barWidth >= 960.dp
         val roomy = barWidth >= 680.dp
         // On the narrowest window the speaker and lyrics step aside too (the full player has both).
         val tight = barWidth < 560.dp
@@ -698,7 +698,7 @@ internal fun TopBar(
                 RoomChip { Shortcuts.ask(Shortcuts.Command.TOGETHER) }
                 if (!tight) Row(verticalAlignment = Alignment.CenterVertically) {
                     ChromeSpeaker()
-                    if (slider) ChromeVolumeSlider(Modifier.padding(start = 2.dp, end = 6.dp).width(92.dp))
+                    if (slider) ChromeVolumeSlider(Modifier.padding(start = 2.dp, end = 6.dp).width(if (barWidth >= 1120.dp) 92.dp else 64.dp))
                 }
                 if (roomy) ChromeOutputButton()
                 // The mini player (MiniWindow): a small window over the others; lit while it's open.
@@ -932,8 +932,8 @@ private val LCD_INSET = 5.dp
  * The song in the middle of the bar: a box up to 640dp wide and 46dp tall with 10dp corners on a
  * faint fill with a hairline rim. Playing, the cover sits inset at its left with its own rounded
  * corners (dimmed under the pointer, with the sign that it opens the full player), the title over
- * the artist centred in the rest, and a slim rounded line along its foot that seeks; with the
- * pointer on the line the names soften and the time gone and the time left show at its ends. A
+ * the artist centred in the rest between the time gone and the time left, and a slim rounded
+ * line along its foot that seeks; with the pointer on the line the names soften. A
  * heart comes up at the right end under the pointer, and stays on a liked song. Idle, a music
  * note in the middle.
  */
@@ -991,7 +991,7 @@ private fun ChromeLcd(song: Song?, onOpenPlayer: () -> Unit, modifier: Modifier)
                 },
                 contentAlignment = Alignment.Center,
                 label = "bar names",
-                modifier = Modifier.weight(1f).padding(start = if (roomy) 40.dp else 8.dp, end = if (roomy) 40.dp else 8.dp, bottom = 3.dp)
+                modifier = Modifier.weight(1f).padding(start = if (roomy) 72.dp else 42.dp, end = if (roomy) 72.dp else 42.dp, bottom = 3.dp)
                     .graphicsLayer { alpha = 1f - 0.7f * soften }
                     .then(if (ui.reduceBlur) Modifier else Modifier.blur((3f * soften).dp)),
             ) { _ ->
@@ -1017,20 +1017,19 @@ private fun ChromeLcd(song: Song?, onOpenPlayer: () -> Unit, modifier: Modifier)
                 }
             }
         }
-        if (heart > 0f) {
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).graphicsLayer { alpha = heart }) {
-                LikeButton(isLiked, { Library.setLiked(song, !isLiked) }, idle = Ink.secondary, size = 16.dp)
-            }
-        }
         ChromeLcdLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = LCD_HEIGHT + 6.dp, end = 12.dp), onLine) { scrub = it }
-        if (soften > 0f) {
+        // Too small a box for the names has no room for the times either, but while seeking.
+        if (namesFit || soften > 0f) {
             val at = scrub?.let { (it * progress.durationMs).toLong() } ?: progress.positionMs
             val timeStyle = Type.caption
-            Text(Time.format(at), style = timeStyle, modifier = Modifier.align(Alignment.BottomStart).padding(start = LCD_HEIGHT + 6.dp, bottom = 9.dp).graphicsLayer { alpha = soften })
-            Text(
-                "-" + Time.format((progress.durationMs - at).coerceAtLeast(0)), style = timeStyle,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 9.dp).graphicsLayer { alpha = soften },
-            )
+            val ink = androidx.compose.ui.graphics.lerp(Ink.secondary, MaterialTheme.colorScheme.onSurface, soften)
+            Text(Time.format(at), style = timeStyle, color = ink, modifier = Modifier.align(Alignment.CenterStart).padding(start = LCD_HEIGHT + 6.dp, bottom = 3.dp))
+            Row(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (heart > 0f) Box(Modifier.size(28.dp).graphicsLayer { alpha = heart }) {
+                    LikeButton(isLiked, { Library.setLiked(song, !isLiked) }, idle = Ink.secondary, size = 16.dp)
+                }
+                if (progress.durationMs > 0) Text("-" + Time.format((progress.durationMs - at).coerceAtLeast(0)), style = timeStyle, color = ink)
+            }
         }
     }
 }

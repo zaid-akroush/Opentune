@@ -94,6 +94,13 @@ final class Player: ObservableObject {
     private var artworkFor: String?
     private var unshuffled: [Song]?
     private var cancellables = Set<AnyCancellable>()
+    /** How loud the app plays, 0 to 1, under the phone's own volume. */
+    @Published var volume: Float = UserDefaults.standard.object(forKey: "player.volume") as? Float ?? 1 {
+        didSet {
+            UserDefaults.standard.set(volume, forKey: "player.volume")
+            applyVolume()
+        }
+    }
     /** The song's loudness level, and the sleep timer's fade on top of it. */
     private var baseVolume: Float = 1
     private var fade: Float = 1
@@ -107,6 +114,7 @@ final class Player: ObservableObject {
         self.library = library
         player.automaticallyWaitsToMinimizeStalling = true
         player.defaultRate = speed
+        applyVolume()
         configureSession()
         configureRemoteCommands()
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -428,7 +436,7 @@ final class Player: ObservableObject {
         applyVolume()
     }
 
-    private func applyVolume() { player.volume = baseVolume * fade }
+    private func applyVolume() { player.volume = baseVolume * fade * volume }
 
     private var pitchAlgorithm: AVAudioTimePitchAlgorithm { keepPitch ? .spectral : .varispeed }
 

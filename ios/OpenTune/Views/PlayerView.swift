@@ -1,5 +1,4 @@
 import AVKit
-import MediaPlayer
 import OpenTuneCore
 import SwiftUI
 
@@ -405,70 +404,47 @@ private struct PlaybackBadge: View {
     }
 }
 
-/** The phone's volume: speaker symbols either side of a thin slider. */
+/** The app's own volume, apart from the phone's: speaker symbols either side of a thin slider. */
 private struct VolumeRow: View {
+    @EnvironmentObject private var player: Player
+    /** The level a drag began at, so touching the bar doesn't jump it. */
+    @State private var dragStart: Float?
+
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "speaker.fill").font(.caption).accessibilityHidden(true)
-            SystemVolumeSlider().frame(height: 30)
-            Image(systemName: "speaker.wave.3.fill").font(.caption).accessibilityHidden(true)
+            Image(systemName: "speaker.fill").font(.caption)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.2))
+                    Capsule().fill(.white.opacity(0.75)).frame(width: geo.size.width * CGFloat(player.volume))
+                }
+                .frame(height: 6)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            guard geo.size.width > 0 else { return }
+                            let start = dragStart ?? player.volume
+                            dragStart = start
+                            player.volume = min(1, max(0, start + Float(v.translation.width / geo.size.width)))
+                        }
+                        .onEnded { _ in dragStart = nil }
+                )
+            }
+            .frame(height: 30)
+            Image(systemName: "speaker.wave.3.fill").font(.caption)
         }
         .foregroundStyle(.white.opacity(0.55))
         .padding(.top, 6)
-    }
-}
-
-/**
- * The system's volume slider (the only one that moves the phone's volume),
- * drawn white on a faint track. The simulator has no volume to show, so a
- * still track stands in there.
- */
-private struct SystemVolumeSlider: View {
-    var body: some View {
-        #if targetEnvironment(simulator)
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.2))
-                Capsule().fill(.white.opacity(0.6)).frame(width: geo.size.width * 0.6)
-            }
-            .frame(height: 6)
-            .frame(maxHeight: .infinity)
-        }
-        .accessibilityHidden(true)
-        #else
-        VolumeSliderRepresentable()
-        #endif
-    }
-}
-
-private struct VolumeSliderRepresentable: UIViewRepresentable {
-    func makeUIView(context: Context) -> VolumeSliderView { VolumeSliderView() }
-    func updateUIView(_ uiView: VolumeSliderView, context: Context) {}
-}
-
-final class VolumeSliderView: UIView {
-    private let volume = MPVolumeView(frame: .zero)
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        volume.tintColor = .white
-        // A clear thumb: the bar reads as one line, as in the system's player, and still takes the finger.
-        let thumb = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in }
-        volume.setVolumeThumbImage(thumb, for: .normal)
-        addSubview(volume)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        volume.frame = bounds
-        for view in volume.subviews {
-            // The route button: AirPlay has its own place in the row below.
-            if view is UIButton { view.isHidden = true }
-            if let slider = view as? UISlider {
-                slider.minimumTrackTintColor = UIColor.white.withAlphaComponent(0.75)
-                slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.2)
+        .accessibilityElement()
+        .accessibilityLabel("App volume")
+        .accessibilityValue("\(Int((player.volume * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: player.volume = min(1, player.volume + 0.1)
+            case .decrement: player.volume = max(0, player.volume - 0.1)
+            @unknown default: break
             }
         }
     }
